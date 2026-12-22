@@ -198,16 +198,19 @@ button { transition: background-color .15s, opacity .15s; min-height: 34px; } bu
 .tiles.t8 { grid-template-columns: repeat(8, minmax(0, 1fr)); } .t8 .tile { padding: 12px 14px; } .t8 .v { font-size: 23px; }
 .tile .k { font-size: 13px; } .tile .s { font-size: 12.5px; color: var(--text-secondary); min-height: 1.4em; } .tile .up { color: var(--good-text); font-weight: 650; font-size: 15px; letter-spacing: 0; white-space: nowrap; }
 .scroll { overflow: auto; overscroll-behavior: contain; max-height: 340px; }
-.pin { position: sticky; top: 16px; align-self: start; } .pin .scroll { max-height: calc(100vh - 110px); min-height: 480px; }
+.pin { position: sticky; top: 16px; align-self: start; } .pin .scroll { max-height: max(320px, calc(100vh - 400px)); }
 .log > div { display: grid; grid-template-columns: 54px 10px minmax(0, 1fr); gap: 10px; padding: 9px 4px; border-top: 1px solid var(--border); font-size: 14px; }
 .log > div:first-child { border-top: 0; } .log time { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .log i { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; background: var(--track); }
-.log .sent i { background: var(--s1); } .log .book i { background: var(--good); } .log .search i { background: var(--s2); } .log .read i { background: var(--s5); }
+.log .sent i { background: var(--s1); } .log .book i { background: var(--good); } .log .search i { background: var(--s2); } .log .read i { background: var(--s5); } .log .learn i { background: var(--s3); }
 .log .you i { background: var(--warning); border-radius: 2px; } .log .silent i { background: none; border: 2px solid var(--text-secondary); }
 .log .silent, .log .you { background: var(--surface-2); }
 @keyframes nw { from { opacity: 0; transform: translateY(-8px); } } .nw { animation: nw .28s cubic-bezier(.16, 1, .3, 1); }
 .rowx { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 14px; align-items: center; padding: 11px 2px; border-top: 1px solid var(--border); }
 .rowx:first-child { border-top: 0; } .rowx b.co { font-size: 15px; font-weight: 600; } .rowx .sc { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.rowx .hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; } .rowx .hd + .why { margin-top: 2px; }
+.btn-soft { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: transparent; color: var(--accent-text); font-weight: 600; }
+.btn-soft:hover { background: var(--accent-solid); color: #fff; }
 .rowx .why { color: var(--text-secondary); font-size: 13.5px; } .rowx .lk { font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; }
 .convos { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
 .thr { display: flex; width: 100%; gap: 8px; align-items: center; text-align: left; border: 0; border-radius: 8px; padding: 11px 10px; font-size: 14.5px; font-weight: 600; background: none; }
@@ -256,12 +259,10 @@ button { transition: background-color .15s, opacity .15s; min-height: 34px; } bu
       <div class="tiles" id="tiles"></div>
       <div class="grid2">
         <div class="stack" style="align-content:start"><div class="panel" id="newbox" hidden></div>
-        <div class="panel"><div class="ph2"><h2>Shortlisted companies</h2><a href="#companies">See all</a></div><div id="short"></div></div></div>
-        <div class="panel pin"><div class="ph2"><h2>Action log</h2></div><div class="log scroll" tabindex="0" aria-label="Action log" data-log></div></div>
-      </div>
-      <div class="grid2">
-        <div class="panel"><div class="ph2"><h2>From news to meeting</h2></div><div id="funnel"></div></div>
-        <div class="panel"><div class="ph2"><h2>Booked calls</h2></div><div data-calls></div></div>
+        <div class="panel"><div class="ph2"><h2>Shortlisted companies</h2><a href="#companies">See all</a></div><div id="short"></div></div>
+        <div class="panel"><div class="ph2"><h2>From news to meeting</h2></div><div id="funnel"></div></div></div>
+        <div class="stack pin"><div class="panel"><div class="ph2"><h2>Action log</h2></div><div class="log scroll" tabindex="0" aria-label="Action log" data-log></div></div>
+        <div class="panel"><div class="ph2"><h2>Booked calls</h2></div><div data-calls></div></div></div>
       </div>
     </div>
   </section>
@@ -461,9 +462,9 @@ function whyOf(l) { const c = L.ready.find((x) => x.id === l.domain) || L.choice
   return (l.score?.signals || []).filter((x) => x.points && WHY[x.key]).map((x) => WHY[x.key]).slice(0, 2).join(", "); }
 function companyRow(l) {
   const ready = L.ready.find((x) => x.id === l.domain), src = ready?.sources || (l.news?.url ? [{ url: l.news.url, label: "Funding news" }] : []);
-  return `<div class="rowx"><div><b class="co">${esc(l.company)}</b> &nbsp;${badge(l.verdict)}<div class="why">${esc(up(whyOf(l)))}</div>
-    <div class="why">${esc([l.contact?.name, l.contact?.title].filter(Boolean).join(", "))}</div>${srcLinks(src)}</div>
-    <span class="sc" aria-label="Score ${l.score?.total}">${l.score?.total ?? ""}</span><button data-open="${esc(l.domain)}">Review email</button></div>`;
+  return `<div class="rowx"><div><div class="hd"><b class="co">${esc(l.company)}</b>${badge(l.verdict)}${srcLinks(src)}</div>
+    <div class="hd why">${[[l.contact?.name, l.contact?.title].filter(Boolean).join(", "), up(whyOf(l))].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join("")}</div></div>
+    <span class="sc" aria-label="Score ${l.score?.total}">${l.score?.total ?? ""}</span><button class="btn-soft" data-open="${esc(l.domain)}" aria-label="Review email to ${esc(l.company)}">Review email</button></div>`;
 }
 const hm = (at) => { const d = new Date(at), o = { timeZone: TZ }, day = (x) => x.toLocaleDateString("en-GB", { ...o, day: "numeric", month: "short" });
   return day(d) === day(new Date()) ? d.toLocaleTimeString("en-GB", { ...o, hour: "2-digit", minute: "2-digit" }) : day(d); };

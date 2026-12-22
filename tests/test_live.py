@@ -430,3 +430,23 @@ def test_the_search_puts_companies_not_on_the_list_first(tmp_path, monkeypatch):
     monkeypatch.setattr(livesearch, "rubric1", lambda r: (r, []))
     s.new_fetcher = lambda: None
     assert [r["headline"] for r in s._candidates(time.time())] == ["Beta raises", "Alpha raises", "Alpha adds more"]
+
+
+def test_the_log_starts_with_what_was_done_before_the_first_email():
+    at = "2026-12-20T0{}:00:00+00:00".format
+    v = lambda n, h, lv=0: {"v": n, "created": at(h), "lessons_version": lv}
+    drafts = {"a": {"status": "sent", "review_id": "r1", "versions": [v(1, 2)]},
+              "b": {"status": "pending", "versions": [v(1, 3), v(2, 5, 1), v(3, 6, 1), v(4, 7)]},  # v4 used no lesson
+              "old": {"status": "pending", "versions": [{"v": 1}]}}                               # saved without a time
+    records = [{"id": "r1", "at": at(4), "company": "A", "action": "edit", "disagreement": 40},   # sent: has its own line
+               {"id": "r2", "at": at(4), "company": "B", "action": "edit", "disagreement": 12.4},
+               {"id": "r3", "at": at(4), "company": "C", "action": "approve", "disagreement": 0},
+               {"id": "r4", "at": at(4), "company": "D", "action": "reject"}]
+    run = {"generated_at": at(1), "discovery": {"headlines": 1085}, "leads": [lead("x"), lead("y", verdict="drop")]}
+    got = live.history(run, drafts, records, [{"rule": "Keep the ask short", "created": at(5)}])
+    assert [(e["who"], e["msg"]) for e in got] == [
+        ("", "Read 1,085 funding headlines"), ("", "Researched 2 companies and shortlisted 1"),
+        ("", "Wrote 2 draft emails"), ("", "Rewrote 1 draft email using your lessons"),
+        ("B", "You edited the draft (12% changed)"), ("C", "You approved the draft"), ("D", "You rejected the draft"),
+        ("", "Learned from your edits: Keep the ask short")]
+    assert live.history({}, {}, [], []) == []

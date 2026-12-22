@@ -189,11 +189,43 @@ class Picks:
         return ids
 
 
+def history(run: dict, drafts: dict, records: list, lessons: list) -> list[dict]:
+    """What happened before the first email, from what is already saved: the news read, the research, the drafts,
+    the Growth Lead's edits and the lessons taken from them. Drafts are counted per day, or they would fill the log."""
+    out, d, at, leads = [], run.get("discovery") or {}, run.get("generated_at"), run.get("leads") or []
+    if d.get("headlines"):
+        out.append({"at": at, "kind": "search", "msg": f"Read {d['headlines']:,} funding headlines"})
+    if leads:
+        fit = sum(1 for l in leads if l.get("verdict") in FITS)
+        out.append({"at": at, "kind": "search", "msg": f"Researched {len(leads)} companies and shortlisted {fit}"})
+    days: dict = {}
+    for lid, x in drafts.items():
+        for i, v in enumerate(x.get("versions") or []):
+            if v.get("created") and (i == 0 or v.get("lessons_version")):
+                days.setdefault((v["created"][:10], i > 0), {})[lid] = v["created"]        # one company counts once a day
+    for (_, again), ats in days.items():
+        n = f"{len(ats)} draft email{'' if len(ats) == 1 else 's'}"
+        out.append({"at": max(ats.values(), key=_epoch), "kind": "step", "msg": f"Rewrote {n} using your lessons" if again else f"Wrote {n}"})
+    sent = {x.get("review_id") for x in drafts.values() if x.get("status") == "sent"}      # these say so in their own line
+    for r in records:
+        if r["action"] == "reject":
+            msg = "You rejected the draft"
+        elif r["id"] in sent:
+            continue
+        else:
+            pct = round(r.get("disagreement") or 0)
+            msg = f"You edited the draft ({pct}% changed)" if pct else "You approved the draft"
+        out.append({"at": r["at"], "who": r["company"], "kind": "step", "msg": msg})
+    out += [{"at": l.get("created"), "kind": "learn", "msg": f"Learned from your edits: {l['rule']}"} for l in lessons if l.get("rule")]
+    return [{"who": "", **e} for e in out if e["at"]]
+
+
 def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, picks: list[str]) -> dict:
     leads = {l["domain"]: l for l in run.get("leads") or [] if l.get("domain")}
     with LOCK:                                           # other threads write drafts while this reads them
         drafts = json.loads(json.dumps(reviewer.book.data))
         records = json.loads(json.dumps(reviewer.store.data["records"]))
+        lessons = json.loads(json.dumps(reviewer.store.data.get("lessons") or []))
     score = {r["id"]: r for r in records}
     can = ready(list(leads.values()), drafts, blocked)
     chosen = [leads[i] for i in picks if any(l["domain"] == i for l in can)]
@@ -252,9 +284,7 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
         talks.append({**card(lid, d), "status": status, "to": sent.get("to"), "said": said[-14:], "reading": rd,
                       "last": max([h.get("at") or "" for h in said] + [sent.get("at") or ""]), "draft": None})
     talks.sort(key=lambda c: c["last"], reverse=True)
-    for r in records:
-        if r["action"] == "reject":
-            log.append({"at": r["at"], "who": r["company"], "msg": "You rejected the draft", "kind": "step"})
+    log += history(run, drafts, records, lessons)
     log += [{"at": e["at"], "who": "", "msg": e["msg"], "kind": "search"} for e in search.get("log") or []]
     order = {id(e): i for i, e in enumerate(log)}
     log.sort(key=lambda e: (_epoch(e["at"]), order[id(e)]), reverse=True)
