@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, evals, inbox
+from . import config, evals, inbox, suite
 from .costs import Ledger
 from .live import Picks, ready, snapshot
 from .livesearch import LiveSearch
@@ -293,6 +293,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 live_cache.update(at=time.monotonic(), data=data)
             return live_cache["data"]
 
+    suite_path = data_dir / "evals_suite.json"
     evals_path, eval_run = data_dir / "evals.json", {"on": False, "starts": []}
 
     def run_evals(only: str):
@@ -311,6 +312,12 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 if hasattr(llm, "awake") and not llm.awake():
                     raise RuntimeError(llm.blocked)
                 before = ledger.usd("evals")
+                if only == "suite":
+                    suite.run(llm, suite_path)
+                    eval_run["suite_usd"] = round(ledger.usd("evals") - before, 5)
+                    if getattr(llm, "blocked", ""):
+                        raise RuntimeError(llm.blocked)
+                    return
                 old = json.loads(evals_path.read_text()) if evals_path.exists() else None
                 rep = evals.run(llm, only, old)
                 if getattr(llm, "blocked", ""):          # the account ran out half way: keep the last real result
@@ -431,6 +438,10 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                     self.send_response(204)
                     return self.end_headers()
                 return self._json(200, data)
+            if self.path == "/api/evals/suite":           # the longer list: results only, not on the Evals page
+                got = json.loads(suite_path.read_text()) if suite_path.exists() else {}
+                return self._json(200, {"running": eval_run["on"], "error": eval_run.get("error") or "", "results": got,
+                                        "left": [c for c in suite.CASES if c not in got], "cost_usd": eval_run.get("suite_usd")})
             if self.path == "/api/evals":
                 rep = json.loads(evals_path.read_text()) if evals_path.exists() else {}
                 done = {r["id"] for r in rep.get("results") or [] if r["pass"]}
@@ -557,7 +568,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                     finally:
                         live_cache.pop("at", None)      # the click shows at once
                 if self.path == "/api/evals/run":
-                    run_evals(body.get("only") if body.get("only") in ("failed", "fresh") else "")
+                    run_evals(body.get("only") if body.get("only") in ("failed", "fresh", "suite") else "")
                     return self._json(202, {"running": True})
                 if self.path == "/api/sent":
                     reviewer.mark_sent(body.get("lead_id", ""), body.get("to") or "")
