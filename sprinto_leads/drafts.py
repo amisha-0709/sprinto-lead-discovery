@@ -9,6 +9,7 @@ from .clean import ascii_fold
 
 FIXED_RULES = """Fixed rules (never break these):
 1. Open with one specific, verifiable fact about this company from the FACTS list. No generic praise, no "I hope this finds you well".
+   State the fact and end the sentence there. Never add what it "suggests", "means", "shows" or "signals" about them.
 2. Connect that fact to a compliance consequence (enterprise security reviews, SOC 2 / ISO 27001 / GDPR readiness) before naming Sprinto. Nobody has told you what happens
    inside their company, so say it about companies like theirs, or as your own belief ("I believe..."). Never state or suggest that
    their deals, sales cycle, team or workload are already affected.
