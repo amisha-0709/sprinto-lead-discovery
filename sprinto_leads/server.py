@@ -219,8 +219,10 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             try:
                 res = inbox.check(gmail, rv, scheduler(), pool=answers)
                 skip = inbox.unread(rv) | res.pop("unreadable", set())       # silence only counts where we could look
-                res["timed"] = scheduler().tick(skip=skip) + inbox.follow_up(rv, scheduler(), suppressed.has, skip=skip)
-                double_check(rv)
+                res["timed"] = []
+                if not getattr(llm, "blocked", ""):                   # nothing can be written now: silence can wait
+                    res["timed"] = scheduler().tick(skip=skip) + inbox.follow_up(rv, scheduler(), suppressed.has, skip=skip)
+                    double_check(rv)
                 try:
                     res["invite_bounces"] = inbox.check_invite_bounces(gmail, scheduler(), data_dir / "bounces_seen.json")
                 except GmailError:
@@ -286,7 +288,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                                 ledger.summary(), picks.get(), second=second.scores, auto=autopilot() and gmail.connected)
                 data.update(read_only=rv.read_only, autopilot=autopilot(), demo_recipient=config.DEMO_RECIPIENT,
                             learning=rv.status["busy"], gmail={"connected": gmail.connected, "error": gmail.last_error},
-                            sender=sender)
+                            sender=sender, ai=getattr(llm, "blocked", ""))
                 data["rev"] = hashlib.md5(json.dumps(data, default=str).encode()).hexdigest()[:12]
                 live_cache.update(at=time.monotonic(), data=data)
             return live_cache["data"]
@@ -305,12 +307,18 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
 
         def go():
             try:
+                eval_run["error"] = ""
+                if hasattr(llm, "awake") and not llm.awake():
+                    raise RuntimeError(llm.blocked)
                 before = ledger.usd("evals")
                 old = json.loads(evals_path.read_text()) if evals_path.exists() else None
                 rep = evals.run(llm, only, old)
+                if getattr(llm, "blocked", ""):          # the account ran out half way: keep the last real result
+                    raise RuntimeError(llm.blocked)
                 rep["cost_usd"] = round(ledger.usd("evals") - before, 5)
                 evals_path.write_text(json.dumps(rep, indent=1))
             except Exception as e:
+                eval_run["error"] = config.redact(str(e))[:200]
                 print(f"evals stopped: {type(e).__name__}: {config.redact(str(e))[:200]}", flush=True)
             finally:
                 eval_run["on"] = False
@@ -362,7 +370,17 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             except Exception as e:
                 hub.last_error = config.redact(str(e))[:300]
 
+    def ai_forever():
+        """Know about an account problem before a prospect does: ask once at the start, then every minute while blocked."""
+        while True:
+            if hasattr(llm, "awake"):
+                llm.awake()
+            time.sleep(60)
+            while not getattr(llm, "blocked", ""):
+                time.sleep(15)
+
     if not demo:
+        threading.Thread(target=ai_forever, daemon=True).start()
         threading.Thread(target=poll_forever, daemon=True).start()
         threading.Thread(target=watch_forever, daemon=True).start()
         if hub.configured:
@@ -416,7 +434,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             if self.path == "/api/evals":
                 rep = json.loads(evals_path.read_text()) if evals_path.exists() else {}
                 done = {r["id"] for r in rep.get("results") or [] if r["pass"]}
-                return self._json(200, {**rep, "running": eval_run["on"],
+                return self._json(200, {**rep, "running": eval_run["on"], "error": eval_run.get("error") or "",
                                         "todo": sum(c["id"] not in done for c in json.loads(evals.CASES.read_text()))})
             if self.path.startswith("/api/state"):
                 run, reviewer = current()

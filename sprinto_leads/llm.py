@@ -17,11 +17,22 @@ class LLMError(RuntimeError):
     pass
 
 
+def account_problem(msg: str) -> str:
+    """An error no retry can fix, in plain words: the account is out of budget or the key is wrong. "" for anything else."""
+    m = msg.lower()
+    if "usage limit" in m or "credit balance" in m or "insufficient credits" in m or "spending" in m or "quota" in m:
+        return "the AI account has reached its usage limit"
+    if "rejected the key" in m or "api key not valid" in m or "invalid api key" in m:
+        return "the AI account's key was refused"
+    return ""
+
+
 class LLM:
     def __init__(self, provider: str | None = None, ledger=None):
         self.ledger, self._count_lock = ledger, threading.Lock()
         self.provider = provider or config.PROVIDER
         self.cost_usd = 0.0
+        self.blocked = ""            # why the account cannot be used right now; cleared by the next answer
         self.calls = 0
         self._client = None
         self._gemini_alias = {}
@@ -39,6 +50,23 @@ class LLM:
             self.ledger.add(usd)
 
     def json(self, prompt: str, system: str, model: str | None = None, max_tokens: int = 2000) -> dict | list:
+        try:
+            out = self._ask(prompt, system, model, max_tokens)
+        except LLMError as e:
+            self.blocked = account_problem(str(e)) or self.blocked
+            raise
+        self.blocked = ""
+        return out
+
+    def awake(self) -> bool:
+        """One tiny question: does the account answer? A refused call costs nothing."""
+        try:
+            self.json('Return {"ok": true}.', "Reply with JSON only.", model=config.MODEL_FAST, max_tokens=20)
+        except (LLMError, ValueError):
+            pass
+        return not self.blocked
+
+    def _ask(self, prompt, system, model, max_tokens):
         model = model or config.MODEL_SMART
         if self.provider == "anthropic":
             return parse_json(self._claude(prompt, system, model, max_tokens))

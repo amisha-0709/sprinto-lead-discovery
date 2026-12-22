@@ -150,3 +150,24 @@ def test_the_new_eval_kinds_can_pass_and_can_fail():
     assert good["passed"] == 5, [r["got"] for r in good["results"]]
     bad = evals.run(Actor(False), names=names + ("contact-customer",), log=lambda m: None)
     assert bad["passed"] == 0, [r["got"] for r in bad["results"] if r["pass"]]
+
+
+def test_an_account_out_of_budget_is_noticed_and_a_reply_waits_for_it(tmp_path):
+    from sprinto_leads.llm import LLM, LLMError, account_problem
+    assert "usage limit" in account_problem("Claude API error 400: You have reached your specified API usage limits.")
+    assert account_problem("Claude API error 529: overloaded") == "" and account_problem("model reply cut off at max_tokens") == ""
+    llm = LLM("openrouter")
+    down = [True]
+    def ask(*a):
+        if down[0]:
+            raise LLMError("You have reached your specified API usage limits")
+        return {"kind": "opt_out", "quote": "stop"}
+    llm._ask = ask
+    assert not llm.awake() and llm.blocked
+    d = evals.Desk(tmp_path, llm)
+    book = type("B", (), {"data": {"a.test": {"status": "sent", "sent": {"to": "x@a.test"}, "final": evals.FIRST, "inbox": [
+        {"id": "1", "at": "2026-12-23T00:00:00+00:00", "text": "stop", "fed": False, "bounce": False}]}}, "save": lambda self: None})()
+    rv = type("R", (), {"book": book, "lead": lambda self, i: evals.COMPANY, "set_reply": lambda self, i, s: None})()
+    assert inbox.feed("a.test", rv, d.agent) == 0 and not d.agent.started("a.test") and not d.alerts
+    down[0] = False
+    assert llm.awake() and inbox.feed("a.test", rv, d.agent) == 1 and d.stopped == ["a.test"]

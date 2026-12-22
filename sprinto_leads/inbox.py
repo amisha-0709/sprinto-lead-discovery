@@ -173,8 +173,8 @@ def _feed(lid: str, reviewer, scheduler, log) -> int:
             item = next((m for m in d.get("inbox") or [] if not m["fed"] and not m["bounce"] and m["text"]), None)
             sent = {"to": (d.get("sent") or {}).get("to"), "subject": (d.get("final") or {}).get("subject"),
                     "body": (d.get("final") or {}).get("body"), "at": (d.get("sent") or {}).get("at")}
-        if not item:
-            return n
+        if not item or getattr(scheduler.llm, "blocked", ""):
+            return n                   # nothing new, or the AI account is out: the reply stays unread until it is back
         if not scheduler.takes_reply(lid):
             return n                   # the agent is waiting on the Growth Lead, or a person owns the thread
         try:

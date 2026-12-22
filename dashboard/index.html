@@ -297,6 +297,7 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
 <main>
   <div id="banner"></div>
 
+  <div class="banner" id="aibad" role="alert" hidden></div>
   <section class="page" data-page="live" hidden>
     <div class="ph"><div class="lvh"><h1>Live</h1><span class="pill" id="lvok"></span><span id="lvfrom"></span></div><button class="btn-primary btn-lg" data-find>Find new companies</button></div>
     <div class="tiles t7" id="lvtiles"></div>
@@ -538,6 +539,7 @@ function renderNew() {
 }
 function renderLive() {
   if (!L || !S) return;
+  $("#aibad").hidden = !L.ai; put($("#aibad"), L.ai ? `<b>The agent cannot read or write emails: ${esc(L.ai)}.</b> Replies wait here and are answered once it is back.` : "");
   renderTiles(); renderNew();
   put($("#short"), nextUp(5).map(companyRow).join("") || '<p class="nil">Every shortlisted company has been emailed.</p>');
   put($("#fits"), nextUp(3).map(companyRow).join("") || '<p class="nil">Every shortlisted company has been emailed.</p>');
@@ -666,10 +668,11 @@ function route() {
 addEventListener("hashchange", route);
 
 /* ---- evals ---- */
-let EV = null, EVF = "All", EVT = null;
+let EV = null, EVF = "All", EVT = null, WASRUN = false;
 async function loadEvals() {
   clearTimeout(EVT);
   try { const r = await fetch("/api/evals"); if (r.ok) EV = await r.json(); } catch { /* tried again below */ }
+  if (WASRUN && !EV?.running && EV?.error) flash("The evals stopped: " + EV.error); WASRUN = !!EV?.running;
   drawEvals(); if (EV?.running) EVT = setTimeout(loadEvals, 2000);
 }
 function drawEvals() {
