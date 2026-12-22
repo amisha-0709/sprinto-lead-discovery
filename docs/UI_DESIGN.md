@@ -1,7 +1,8 @@
 # UI design: the dashboard
 
 > **Update, 22 Dec:** a separate one-screen page in a soft Bauhaus look was tried and dropped. The app is the original
-> dashboard in its original look, split into pages with a side bar: Dashboard, Companies, Conversations, Metrics, Evals.
+> dashboard split into pages with a side bar (Dashboard, Companies, Conversations, Metrics, Evals), in a warm palette.
+> The colour, type and shape sections below describe what is built; the rest is the earlier plan.
 
 This sets the direction for `dashboard/index.html`. (`DESIGN.md` covers the scraping loop.)
 
@@ -91,35 +92,31 @@ None of these products' branding is copied.
 - A learning chart showing disagreement falling over time.
 - The HubSpot deal stages as a small board.
 
-## Colour (CSS variables in `:root`, with dark mode)
+## Colour (CSS variables on `.viz-root`, with dark mode)
 
 | Token | Light | Dark | Role |
 |---|---|---|---|
-| `--bg` | #F7F8FA | #0E1116 | Page background |
-| `--surface` | #FFFFFF | #161B22 | Cards, panels, tables |
-| `--surface-2` | #F1F3F6 | #1E242D | Hover, table header, rail |
-| `--border` | #E3E6EB | #2A313B | All borders, 1 px |
-| `--text` | #0F172A | #E6EAF0 | Body and numbers |
-| `--text-2` | #475569 | #9AA4B2 | Labels and the one-line subtitles. Still ≥ 4.5:1, never lighter |
-| `--primary` | #2563EB | #4C8DFF | The one primary button per view, links, focus ring, selected nav item |
-| `--primary-soft` | #EAF1FF | #1A2A4A | Selected row and selected chip background |
-| `--good` | #15803D | #4ADE80 | Qualify, met, booked, sent |
-| `--warn` | #B45309 | #FBBF24 | Review band, needs you, at risk |
-| `--bad` | #B91C1C | #F87171 | Reject, missed, errors |
+| `--surface-0` | #E6E1D3 | #120D07 | Page background (stone) |
+| `--surface-1` | #FFFDF7 | #211911 | Cards, panels, tables (ivory) |
+| `--surface-2` | #EFEADD | #30261A | Hover, selected row, quiet button |
+| `--border` | #E2DAC9 | #3A2E1F | 1 px dividers |
+| `--text-primary` | #241805 | #F7F1E2 | Text and numbers |
+| `--text-secondary` | #645339 | #C5B698 | Labels, "ruled out", Reject |
+| `--rail` | #2B1D08 | #080502 | Side bar (espresso) |
+| `--accent-solid` | #D90F15 | #D90F15 | **The one main button per page** |
+| `--accent` | #8A5A12 | #E0B060 | Links |
+| `--focus` | #1D4FC4 | #7EA2FF | Focus ring |
+| `--good-text` | #2F6540 | #8FCE9F | Qualified, verified, booked |
+| `--warning` | #F7C61C | #F7C61C | Review, needs you, switch on |
+| `--critical-text` | #A3161A | #FF8A84 | Real errors only |
 
-- **No other colours.** Charts use `--primary` plus neutrals, and status colours only where a status is meant.
+- **Red means "do this next"**, never "ruled out" or "no".
+- **Never colour alone:** a word or a shape goes with it.
 - **No gradients and no glass effects.**
 
-## Type: Inter (Google Fonts), tabular numbers
+## Type: Jost for headings and numbers, Inter for text (Google Fonts)
 
-| Token | Size / line height | Weight | Use |
-|---|---|---|---|
-| `--t-display` | 32 / 40 | 650 | KPI numbers |
-| `--t-h1` | 24 / 32 | 650 | View title |
-| `--t-h2` | 18 / 26 | 600 | Card and panel titles |
-| `--t-body` | 16 / 24 | 400 | Email text, descriptions |
-| `--t-ui` | 15 / 22 | 500 | Table cells, buttons, nav |
-| `--t-label` | 14 / 20 | 500 | Field labels, chips, table headers. **The smallest size allowed** |
+Page title 30 px, card title 19 px, big number 34 px, text 14 px. **14 px is the smallest size**, except axis text in charts.
 
 - At most **one** subtitle line under a title.
 - Text that only explains something goes in an ⓘ popover.
@@ -127,8 +124,8 @@ None of these products' branding is copied.
 ## Spacing, shape and depth
 
 - **Spacing:** an 8-based scale — 4, 8, 12, 16, 24, 32, 48. Cards have 24 px padding; there are 24 px gaps between cards.
-- **Radius:** 6 for inputs and chips, 10 for buttons and cards, 14 for the panel. Pills are 999.
-- **Shadow:** one, used only on the panel, popovers and toasts: `0 8px 24px rgba(15,23,42,.12)`. Cards get borders, not shadows.
+- **Radius:** 22 for cards, 12 for inputs and nav items. Buttons and tags are full pills.
+- **Shadow:** one, used only on the panel, popovers and toasts: `0 8px 24px rgba(15,23,42,.12)`. Cards get neither a border nor a shadow.
 
 ## Components
 
