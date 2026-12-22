@@ -252,7 +252,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
     live_cache, live_lock = {}, threading.Lock()
 
     def live_state() -> dict:
-        """The Live page's data, worked out at most once a second however many people have it open."""
+        """The dashboard's live data, worked out at most once a second however many people have it open."""
         with live_lock:
             if time.monotonic() - live_cache.get("at", -9) > 1:
                 run, rv = current()
@@ -410,10 +410,8 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                                         "crm": crm, "metrics": compute(run, rs["drafts"], s2, crm, datetime.now(timezone.utc))})
             if self.path.startswith("/oauth/google/"):
                 return self._oauth()
-            if self.path in ("/", ""):
-                self.send_response(302)
-                self.send_header("Location", "/dashboard/live.html")
-                return self.end_headers()
+            if self.path.split("?")[0] in ("/", "", "/dashboard/live.html"):    # the old Live page's links still work
+                return self._redirect("/dashboard/")
             clean = posixpath.normpath(urllib.parse.unquote(self.path.split("?", 1)[0].split("#", 1)[0]))
             if not (clean.startswith("/dashboard/") or clean.startswith("/docs/") or clean == "/dashboard"):
                 return self.send_error(404)   # never serve data/ or the code over HTTP

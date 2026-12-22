@@ -85,7 +85,7 @@ class Reviewer:
         self.book = DraftBook(data_dir / "drafts.json")
         self.store = Store(data_dir / "feedback.json")
         self._sending: set = set()
-        self.first = lambda: []       # leads to redraft before the others (the ones on the Live page)
+        self.first = lambda: []       # leads to redraft before the others (the ones on the dashboard)
         self.jobs: queue.Queue = queue.Queue()
         self.status = {"busy": False, "last_error": None, "last_event": None}
         if not read_only:

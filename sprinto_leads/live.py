@@ -1,4 +1,4 @@
-"""Everything the Live page shows, in one small payload it can ask for every two seconds. Nothing here is stored:
+"""Everything on the dashboard that updates by itself, in one small payload it can ask for every two seconds. Nothing here is stored:
 it is read from the drafts, the reply agent's threads, the last live search and the cost ledger."""
 import json
 import re
@@ -171,7 +171,7 @@ def ready(leads: list, drafts: dict, blocked) -> list[dict]:
 
 
 class Picks:
-    """The companies the Growth Lead chose to show first on the Live page."""
+    """The companies the Growth Lead chose to show first on the dashboard."""
     def __init__(self, path: Path):
         self.path = Path(path)
 

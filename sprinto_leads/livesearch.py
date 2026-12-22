@@ -1,4 +1,4 @@
-"""The search a visitor can start from the Live page: ten companies from today's funding news, researched and scored
+"""The search a visitor can start from the dashboard: ten companies from today's funding news, researched and scored
 in about a minute, several at once. It uses the same rules as the weekly run but never looks up a contact (no Hunter
 calls), and it writes to its own file, so the saved leads, drafts and conversations are never touched."""
 import json
@@ -118,6 +118,8 @@ class LiveSearch:
         except (OSError, ValueError):
             known = {}
         ref, want = self.s["id"], TARGET + 6                 # a few spares: some have no website we can confirm
+        have = self._on_the_list()
+        old = lambda r: (r.get("headline") or "") in have or (r.get("company") or "").strip().lower() in have
 
         def read(batch):
             with job("search", ref):
@@ -126,7 +128,7 @@ class LiveSearch:
                 return rows
 
         rows, i = [], 0
-        while i < len(items) and time.time() - t0 < 75:
+        while i < len(items) and time.time() - t0 < 60:
             chunk = items[i:i + 120]
             i += 120
             rows += [known[c["headline"]] for c in chunk if c["headline"] in known]
@@ -136,7 +138,7 @@ class LiveSearch:
                     rows += got
                     known.update({r["headline"]: r for r in got})
             kept = rubric1(rows)[0]
-            if len(kept) >= want:
+            if sum(not old(r) for r in kept) >= want:
                 break
         fresh = {i["headline"] for i in items}
         self.seen_path.write_text(json.dumps({k: v for k, v in known.items() if k in fresh}, default=str))
@@ -144,7 +146,15 @@ class LiveSearch:
             raise RuntimeError("the model classified none of the headlines")
         kept = rubric1(rows)[0]
         self._say(f"{len(kept)} are B2B software companies that raised a Series A to C")
-        return kept
+        return sorted(kept, key=old)                         # new companies first; ones already on the list only fill the gap
+
+    def _on_the_list(self) -> set[str]:
+        """Headlines and names of the companies the weekly run already researched."""
+        try:
+            leads = json.loads((self.dir / "leads.json").read_text())["leads"]
+        except (OSError, ValueError, KeyError):
+            return set()
+        return {(l.get("news") or {}).get("headline") or "" for l in leads} | {(l.get("company") or "").strip().lower() for l in leads} - {""}
 
     # --- companies -> verdicts --------------------------------------------------------------------------
     def _research(self, rows: list[dict], t0: float):

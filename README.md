@@ -267,15 +267,17 @@ This is hybrid search in the structured plus keyword sense. It does not use sema
 
 Before/after examples are chosen the same way: same segment and rung first, then the most recent.
 
-## The Live page
+## The dashboard's pages
 
-`/` opens `/dashboard/live.html`: one screen that updates by itself (it asks for changes every 1 to 2 seconds).
+`/` opens `/dashboard/`. Every page updates by itself (the browser asks for changes every 1 to 2 seconds).
 
-- **Find 10 companies** runs a real search on recent funding news: ten
-  companies are researched six at a time, and each gets a verdict with its reason and sources. It makes no Hunter
-  calls, keeps its result in `live_search.json`, and never touches the saved leads or drafts. One search at a time,
-  12 a day (`LEADS_LIVE_SEARCHES_PER_DAY`).
-- **Ready to email** shows fits whose email Hunter verified. *Choose* sets which ones come first.
+- **Dashboard**: the totals so far, the next companies to email, and the action log. **Find new companies** runs a real
+  search on recent funding news: ten companies, six at a time, each with a verdict, its reason and sources. Companies
+  that are not on the list yet come first. It makes no Hunter calls, keeps its result in `live_search.json`, and never
+  touches the saved leads or drafts. One search at a time, 12 a day (`LEADS_LIVE_SEARCHES_PER_DAY`).
+- **Companies**: every researched company, with its score, evidence and email. **Conversations**: each thread and how
+  the agent read it. **Metrics**: everything for Demo Day on one page. **Evals**: the case table, and a button to run it.
+- **Approve & send** is one click by a person.
 - **To** starts as the contact's own address and can be edited. Sending to the contact's own address asks for a second
   click, because it reaches a real person. An opt-out from an address you typed in stops that company only.
 - Conversations active in the last 3 hours are checked every 2 seconds (`LEADS_GMAIL_FAST_SECONDS`), and up to four

@@ -407,3 +407,26 @@ def test_search_says_so_when_the_model_is_down_and_never_lists_a_company_twice(t
     monkeypatch.setattr(ls, "research", lambda t, f, llm: {**t, "verdict": "review", "score": {"total": 50, "signals": []}, "pages": []})
     s._research([{"company": "Acme"}, {"company": "Acme Technologies"}], time.time())
     assert [c["id"] for c in s.state()["companies"]] == ["acme.com"]
+
+
+def test_first_requests_at_the_same_moment(tmp_path):
+    """The page asks for two things at once on its first load; both prepared the database and one crashed."""
+    from concurrent.futures import ThreadPoolExecutor
+    from sprinto_leads.sequence2 import Scheduler
+    for n in range(5):
+        s = Scheduler(tmp_path / str(n), None)
+        with ThreadPoolExecutor(8) as ex:
+            assert all(r == {} for r in ex.map(lambda _: s.state(), range(40)))
+
+
+def test_the_search_puts_companies_not_on_the_list_first(tmp_path, monkeypatch):
+    (tmp_path / "leads.json").write_text(json.dumps({"leads": [{"company": "Alpha", "domain": "alpha.test", "news": {"headline": "Alpha raises"}}]}))
+    s = livesearch.LiveSearch(tmp_path, None)
+    s.s = {"id": "s1", "log": [], "companies": []}
+    rows = [{"headline": "Alpha raises"}, {"headline": "Alpha adds more", "company": "ALPHA "}, {"headline": "Beta raises", "company": "Beta"}]
+    monkeypatch.setattr(s, "_headlines", lambda: [{"headline": r["headline"]} for r in rows])
+    monkeypatch.setattr(livesearch, "triage", lambda batch, llm: rows)
+    monkeypatch.setattr(livesearch, "fill_rounds", lambda *a: None)
+    monkeypatch.setattr(livesearch, "rubric1", lambda r: (r, []))
+    s.new_fetcher = lambda: None
+    assert [r["headline"] for r in s._candidates(time.time())] == ["Beta raises", "Alpha raises", "Alpha adds more"]

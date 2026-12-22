@@ -1,9 +1,7 @@
 # UI design: the dashboard
 
-> **Update, 22 Dec:** the chosen direction is the soft Bauhaus look: ivory and dark brown surfaces, large rounded
-> cards, Jost for headings, and red, yellow and blue used only with a meaning (red circle = qualified, yellow square =
-> review, outlined triangle = ruled out, red button = the next step). `dashboard/live.html` is the first screen in it.
-> The five-view plan below moves to this look after Demo Day.
+> **Update, 22 Dec:** a separate one-screen page in a soft Bauhaus look was tried and dropped. The app is the original
+> dashboard in its original look, split into pages with a side bar: Dashboard, Companies, Conversations, Metrics, Evals.
 
 This sets the direction for `dashboard/index.html`. (`DESIGN.md` covers the scraping loop.)
 

@@ -324,6 +324,7 @@ class Scheduler:
         data_dir.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(data_dir / "sequence2.sqlite", check_same_thread=False, timeout=30)
         self.graph = self._build().compile(checkpointer=SqliteSaver(conn))
+        self.graph.checkpointer.setup()                 # once, here: two first requests at the same moment broke it
 
     def _lock(self, lid: str) -> threading.RLock:
         with self._locks_guard:
@@ -833,7 +834,6 @@ class Scheduler:
     check_silence = tick                           # the old name
 
     def thread_ids(self) -> list[str]:
-        self.graph.checkpointer.setup()
         with self.graph.checkpointer.cursor(transaction=False) as cur:
             return [r[0] for r in cur.execute("SELECT DISTINCT thread_id FROM checkpoints")]
 
