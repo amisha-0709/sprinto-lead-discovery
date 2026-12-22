@@ -443,7 +443,8 @@ def _followup(case, text, llm, folder):
     if any(o in m.lower() for o in old for m in mails):
         wrong.append("repeats a sentence of the first email")
     talk = "\n\n".join(f"[ASSISTANT, email {i + 1}] {b}" for i, b in enumerate([FIRST["body"], *mails]))
-    _ask_judge(case, llm, facts_for(lead), talk, "\n".join(mails), wrong)
+    known = facts_for(lead) + [{"fact": f"About Sprinto: {NOTES.read_text()[:9000]}"}]      # what the writer was given too
+    _ask_judge(case, llm, known, talk, "\n".join(mails), wrong)
     return not wrong, "; ".join(wrong) or f"{len(mails)} follow-up" + ("s" if len(mails) > 1 else ""), "\n\n".join(mails)
 
 
