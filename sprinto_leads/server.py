@@ -595,7 +595,8 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                     res = hub_sync(body.get("lead_id") or None)
                     if body.get("verify"):
                         try:
-                            return self._json(200, {"verify": {k: hub.verify(k) for k in res}})
+                            asked = body.get("lead_id")       # a cleared test run is still in HubSpot, so it can still be read back
+                            return self._json(200, {"verify": {k: hub.verify(k) for k in ([asked] if asked and hub.record(asked) else res)}})
                         except Exception as e:
                             return self._json(502, {"error": str(e)[:300]})
                     return self._json(200, {"hubspot": hub.status(), "setup": {k: v for k, v in (hub.db.get("setup") or {}).items() if k != "stages"},
