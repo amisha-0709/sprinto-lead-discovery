@@ -423,7 +423,8 @@ def _draft(case, text, llm, folder):
                      (bool(re.search(r"https?://|www\.", body)), "has a link")):
         if bad:
             wrong.append(why)
-    known = facts_for(lead) + [{"fact": "About Sprinto: it automates compliance certification (SOC 2, ISO 27001, GDPR) for SaaS companies"}]
+    known = facts_for(lead) + [{"fact": "About Sprinto: it automates compliance certification (SOC 2, ISO 27001, GDPR) for SaaS companies"},
+                               {"fact": "The writer is Sprinto's Growth Lead and always signs \"Growth Lead, Sprinto\""}]
     _ask_judge(case, llm, known, f"[ASSISTANT] {d['subject']}\n{body}", body, wrong)
     return not wrong, "; ".join(wrong) or f"{n} words, {len(d['facts_used'])} facts used", body
 

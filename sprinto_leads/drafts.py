@@ -18,7 +18,8 @@ FIXED_RULES = """Fixed rules (never break these):
 4. End with one short ask (under 15 words) for a 30-minute intro call. No calendar links.
 5. 70-120 words in the body. Plain text. No bullet points, no exclamation marks.
 6. Use only facts from the FACTS list. Never invent customers, numbers, deadlines or claims about Sprinto.
-7. Address the person by first name."""
+7. Address the person by first name.
+8. The subject follows the same rules: a fact or a neutral topic, never a claim about what is going on inside their company."""
 
 SYSTEM = ("You write first-touch B2B emails for Sprinto's Growth Lead. They will be reviewed and edited by "
           "them before anything is sent. Reply with JSON only.")
