@@ -184,6 +184,11 @@ def registrable(host: str) -> str:
     return ".".join(parts[-2:])
 
 
+def news_sites() -> set[str]:
+    """The feeds' own domains: never a company's website, even when an article links the company's name to its tag page."""
+    return {registrable(urlparse(u).netloc) for u in config.FEEDS.values()}
+
+
 def from_article(row: dict, fetcher) -> tuple[str | None, str]:
     """Read the funding article: the company's own link gives the domain, and the text names people."""
     page = fetcher.get(row["url"])
@@ -198,6 +203,8 @@ def from_article(row: dict, fetcher) -> tuple[str | None, str]:
         if not host or any(h in host for h in NOT_COMPANY_HOSTS):
             continue
         dom = registrable(host)
+        if dom in news_sites():
+            continue
         label = dom.split(".")[0]
         anchor = a.get_text(" ", strip=True).lower()
         if any(t in label for t in toks) or any(t in anchor for t in toks):
@@ -236,7 +243,7 @@ def resolve(row: dict, fetcher, llm) -> dict:
         except LLMError:
             cands = []
         for cand in cands:
-            if confirm_domain(cand, row["company"], fetcher):
+            if cand not in news_sites() and confirm_domain(cand, row["company"], fetcher):
                 domain, how = cand, "model guess, confirmed by the homepage naming the company"
                 break
     return {"company": row["company"], "domain": domain, "domain_source": how,

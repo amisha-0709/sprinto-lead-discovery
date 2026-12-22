@@ -4,7 +4,7 @@ from sprinto_leads import config
 from sprinto_leads.ats import board_api, fields_from_jobs, parse_board
 from sprinto_leads.clean import clean_html
 from sprinto_leads.contacts import email_for, pick, rung_of
-from sprinto_leads.discovery import registrable, rubric1
+from sprinto_leads.discovery import registrable, resolve, rubric1
 from sprinto_leads.extract import validate
 from sprinto_leads.research import research
 from sprinto_leads.scoring import band, decided, score
@@ -157,3 +157,20 @@ def test_score_ceiling_never_exceeds_100():
     for tried in (set(), {"home"}, {"home", "trust"}):
         s = score({}, tried, {})
         assert s["max"] <= 100 and s["min"] <= s["max"]
+
+
+def test_a_news_site_is_never_taken_for_the_company_website():
+    """Inc42 links a company's name to its own tag page; that once made inc42.com Prozo's website."""
+    url = "https://inc42.com/buzz/prozo-raises"
+    row = {"company": "Prozo", "headline": "Prozo raises Series B", "url": url, "source": "Inc42", "feed": "inc42"}
+    tag = '<a href="https://inc42.com/tag/prozo/">Prozo</a>'
+    page = lambda links: f"<html><body><article><p>{links} raised a Series B.</p></article></body></html>"
+    home = {"https://inc42.com/": html("Prozo raises Series B")}
+
+    linked = resolve(row, FakeFetcher({**home, url: page(tag + ' <a href="https://www.prozo.com/">Prozo</a>')}), FakeLLM({}))
+    assert linked["domain"] == "prozo.com"
+
+    class Guess:
+        def json(self, *a, **k):
+            return {"domains": ["inc42.com"]}
+    assert resolve(row, FakeFetcher({**home, url: page(tag)}), Guess())["domain"] is None
