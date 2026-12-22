@@ -336,6 +336,7 @@ How to write:
 - Mirror their tone and formality, and their length (short reply = short email). Under 110 words.
 - Plain text, first name, no links, no bullet points except the times, never invent facts, never pressure.
 - Sign off as "Growth Lead, Sprinto".
+- About Sprinto, say only what FACTS or the first email say. Do not add what it does, how it works or what it saves, however likely it sounds.
 - If a question cannot be answered from FACTS, do not guess: list it in "unanswered".
 Return {{"subject": "Re: {st.get('subject') or 'Sprinto intro'}", "body": "...", "unanswered": []}}."""
 
