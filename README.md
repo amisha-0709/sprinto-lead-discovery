@@ -131,6 +131,9 @@ Follow-ups go out in working hours only: an email sent Monday 7:02 PM is followe
 is after hours. Weekends do not count. First emails sent before `LEADS_FOLLOW_UP_FROM` (2026-12-23) are never chased, nor is
 anyone who wrote back, bounced, asked to stop, or whose thread Gmail could not open. With agent replies switched off, unanswered first emails are not chased.
 
+**What it can never send.** Code checks each email the agent writes before it goes out: no links, no prices, and no figure that is not in the
+facts, the thread or the times on offer. It gets one more try; if that is no better, a person takes over.
+
 **Second reading.** After each answer has gone out, a second, stronger model reads the same reply without being told the first
 reading (`sprinto_leads/second.py`). The score is the distance between the two: 0 the same, 1 opposite; from 0.5 it is marked for a person.
 
@@ -280,7 +283,7 @@ Before/after examples are chosen the same way: same segment and rung first, then
 `/` opens `/dashboard/`. Every page updates by itself (the browser asks for changes every 1 to 2 seconds).
 
 - **Dashboard**: the totals so far, the next companies to email, and the action log. **Find new companies** runs a real
-  search on recent funding news: ten companies, six at a time, each with a verdict, its reason and sources. Companies
+  search on recent funding news: ten companies (up to five more when fewer than three fit), six at a time, each with a verdict, its reason and sources. Companies
   that are not on the list yet come first. It makes no Hunter calls, keeps its result in `live_search.json`, and never
   touches the saved leads or drafts. One search at a time, 12 a day (`LEADS_LIVE_SEARCHES_PER_DAY`).
 - **Companies**: every researched company, with its score, evidence and email. **Conversations**: each thread and how

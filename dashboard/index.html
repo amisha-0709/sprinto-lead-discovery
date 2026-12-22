@@ -197,7 +197,7 @@ button { transition: background-color .15s, opacity .15s; min-height: 34px; } bu
 .grid2.even { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid3 { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .tiles.t8 { grid-template-columns: repeat(8, minmax(0, 1fr)); } .t8 .tile { padding: 12px 14px; } .t8 .v { font-size: 23px; }
 .tile .k { font-size: 14px; } .tile .s { font-size: 14px; color: var(--text-secondary); min-height: 1.4em; } .tile .up { color: var(--good-text); font-weight: 650; font-size: 15px; letter-spacing: 0; white-space: nowrap; }
-.scroll { overflow: auto; overscroll-behavior: contain; max-height: 340px; }
+.slim { scrollbar-width: thin; scrollbar-color: var(--text-secondary) transparent; padding-right: 10px; } .scroll { overflow: auto; overscroll-behavior: contain; max-height: 340px; }
 .pin { position: sticky; top: 16px; align-self: start; } .pin .scroll { max-height: max(320px, calc(100vh - 400px)); }
 .log > div { display: grid; grid-template-columns: 64px 10px minmax(0, 1fr); gap: 10px; padding: 9px 4px; border-top: 1px solid var(--border); font-size: 14px; }
 .log > div:first-child { border-top: 0; } .log time { color: var(--text-secondary); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -302,7 +302,7 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
     <div class="ph"><div class="lvh"><h1>Live</h1><span class="pill" id="lvok"></span><span id="lvfrom"></span></div><button class="btn-primary btn-lg" data-find>Find new companies</button></div>
     <div class="tiles t7" id="lvtiles"></div>
     <div class="lv">
-      <div class="panel lvl"><div class="ph2"><h2>Companies that fit</h2></div><div class="scroll" id="lvlist"></div></div>
+      <div class="panel lvl"><div class="ph2"><h2>Companies that fit</h2></div><div class="scroll slim" id="lvlist" tabindex="-1"></div></div>
       <div class="panel lvm" id="lvmain"></div>
       <div class="lvr"><div class="panel rd" id="lvread"></div>
         <div class="panel"><div class="ph2"><h2>Action log</h2></div><div class="log scroll" tabindex="0" aria-label="Action log" data-log></div></div></div>
@@ -317,7 +317,7 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
       <div class="tiles" id="tiles"></div>
       <div class="grid2">
         <div class="stack" style="align-content:start"><div class="panel" id="newbox" hidden></div>
-        <div class="panel"><div class="ph2"><h2>Shortlisted companies</h2><a href="#companies">See all</a></div><div id="short"></div></div>
+        <div class="panel"><div class="ph2"><h2>Shortlisted companies</h2><a href="#companies">See all</a></div><div class="scroll slim" id="short" tabindex="0" aria-label="Shortlisted companies" style="max-height:430px"></div></div>
         <div class="panel"><div class="ph2"><h2>From news to meeting</h2></div><div id="funnel"></div></div></div>
         <div class="stack pin"><div class="panel"><div class="ph2"><h2>Action log</h2></div><div class="log scroll" tabindex="0" aria-label="Action log" data-log></div></div>
         <div class="panel"><div class="ph2"><h2>Booked calls</h2></div><div data-calls></div></div></div>
@@ -335,11 +335,11 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
   </section>
 
   <section class="page" data-page="metrics" hidden>
-    <div class="ph"><h1>Metrics</h1></div>
+    <div class="ph"><h1>Metrics</h1><button class="btn-go btn-lg" data-find>Find new companies</button></div>
     <div class="stack">
       <div class="tiles t8" id="tiles8"></div>
       <div class="grid3">
-        <div class="panel"><div class="ph2"><h2>Companies that fit</h2><a href="#companies">See all</a></div><div id="fits"></div></div>
+        <div class="panel"><div class="ph2"><h2>Companies that fit</h2><span class="pill" id="fitn"></span><a href="#companies">See all</a></div><div class="scroll slim" id="fits" tabindex="0" aria-label="Companies that fit" style="max-height:302px"></div></div>
         <div class="panel"><div class="ph2"><h2>Conversations</h2><a href="#conversations">Open</a></div><div data-threads></div></div>
         <div class="panel rd" data-reading></div>
       </div>
@@ -541,8 +541,10 @@ function renderLive() {
   if (!L || !S) return;
   $("#aibad").hidden = !L.ai; put($("#aibad"), L.ai ? `<b>The agent cannot read or write emails: ${esc(L.ai)}.</b> Replies wait here and are answered once it is back.` : "");
   renderTiles(); renderNew();
-  put($("#short"), nextUp(5).map(companyRow).join("") || '<p class="nil">Every shortlisted company has been emailed.</p>');
-  put($("#fits"), nextUp(3).map(companyRow).join("") || '<p class="nil">Every shortlisted company has been emailed.</p>');
+  put($("#short"), nextUp(99).map(companyRow).join("") || '<p class="nil">Every shortlisted company has been emailed.</p>');
+  const onList = new Set(leads().map((l) => l.domain)), fresh = (L.search.companies || []).filter((c) => FIT(c.verdict) && !onList.has(c.id)), all = nextUp(99);
+  $("#fitn").textContent = fresh.length + all.length;
+  put($("#fits"), (fresh.map((c) => `<div class="rowx"><div><div class="hd"><b class="co">${esc(c.company)}</b>${badge(c.verdict)}${srcLinks(c.sources)}</div><div class="hd why"><span>${esc(up(c.why))}</span></div></div><span class="sc" aria-label="Score ${c.score}">${c.score ?? ""}</span><span class="pill good">New</span></div>`).join("") + all.map(companyRow).join("")) || '<p class="nil">Every shortlisted company has been emailed.</p>');
   const ids = L.log.map((x) => x.at + x.who + x.msg);
   each("[data-log]", L.log.map((x, i) => `<div class="${esc(x.kind)}${SEEN && !SEEN.has(ids[i]) ? " nw" : ""}"><time>${hm(x.at)}</time><i></i><span>${x.who ? `<b>${esc(x.who)}</b> ` : ""}${esc(x.msg)}</span></div>`).join("") || '<p class="nil">Everything the agent does shows up here.</p>');
   SEEN = new Set(ids);

@@ -16,6 +16,8 @@ from .fetch import Fetcher
 from .research import research
 
 TARGET = 10
+FIT_GOAL = 3                 # with fewer that fit, the search goes on: the bar is never lowered instead
+EXTRA = 5                    # this many more companies, once
 WORKERS = 6
 MAX_SECONDS = 170            # stop starting new companies after this
 COOLDOWN = 20                # seconds between two searches: the page is public
@@ -39,7 +41,7 @@ class LiveSearch:
 
     def state(self) -> dict:
         with self._lock:
-            s = {**self.s, "target": TARGET, "companies": list(self.s["companies"]), "log": list(self.s["log"])}
+            s = {**self.s, "target": self.s.get("goal", TARGET), "companies": list(self.s["companies"]), "log": list(self.s["log"])}
         s.pop("starts", None)
         if self.ledger and s.get("id"):
             s["cost_usd"] = round(self.ledger.usd("search", s["id"]), 5)
@@ -117,7 +119,7 @@ class LiveSearch:
             known = json.loads(self.seen_path.read_text())   # headlines the model has read before are not paid for twice
         except (OSError, ValueError):
             known = {}
-        ref, want = self.s["id"], TARGET + 6                 # a few spares: some have no website we can confirm
+        ref, want = self.s["id"], TARGET + EXTRA + 6                 # a few spares: some have no website we can confirm
         have = self._on_the_list()
         old = lambda r: (r.get("headline") or "") in have or (r.get("company") or "").strip().lower() in have
 
@@ -166,7 +168,7 @@ class LiveSearch:
             with job("search", ref):
                 while True:
                     with self._lock:
-                        if not queue or taken["n"] >= TARGET or time.time() - t0 > MAX_SECONDS:
+                        if not queue or taken["n"] >= self.s.get("goal", TARGET) or time.time() - t0 > MAX_SECONDS:
                             return
                         row = queue.pop(0)
                         taken["n"] += 1
@@ -180,9 +182,20 @@ class LiveSearch:
                         fit = lead["verdict"] in ("qualify", "review")
                         self._say(f"{'Shortlisted' if fit else 'Ruled out'} {lead['company']}: {lead['why']}")
 
-        with ThreadPoolExecutor(WORKERS) as ex:
-            for f in [ex.submit(worker) for _ in range(WORKERS)]:
-                f.result()
+        def everyone():
+            with ThreadPoolExecutor(WORKERS) as ex:
+                for f in [ex.submit(worker) for _ in range(WORKERS)]:
+                    f.result()
+
+        everyone()
+        fit = sum(c["verdict"] in ("qualify", "review") for c in self.s["companies"])
+        if fit < FIT_GOAL and queue and time.time() - t0 < MAX_SECONDS - 30:
+            more = min(EXTRA, len(queue))
+            self._say(f"Only {fit} fit so far: looking at {more} more companies")
+            with self._lock:
+                self.s.update(goal=len(self.s["companies"]) + more, step="Looking at more companies")
+            taken["n"] = len(self.s["companies"])
+            everyone()
 
     def _one(self, row: dict, domains: set) -> dict | None:
         from .live import reasons, sources

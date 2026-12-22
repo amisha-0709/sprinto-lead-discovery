@@ -184,3 +184,46 @@ def test_broken_json_is_asked_for_once_more():
     with pytest.raises(ValueError):
         llm.json("x", "y")
     assert len(answers) == 1                  # two tries, not more
+
+
+def test_the_agent_never_sends_a_link_a_price_or_a_figure_nobody_gave_it():
+    from sprinto_leads.sequence2 import not_allowed
+    slot = {"start": "2026-12-28T05:30:00Z", "label": "Mon 28 Dec, 11:00 AM IST"}
+    st = {"company": "Acme", "candidates": [slot], "first_email": {"subject": "Acme", "body": "Congrats on the $20M Series B."},
+          "history": [{"who": "them", "at": "x", "text": "We are 180 people. Could you do it for $500, on 14 January?"}]}
+    ok = lambda t: not_allowed(t, st, "Sprinto covers SOC 2, ISO 27001 and GDPR.") == ""
+    assert ok("With 180 people and a $20M round, SOC 2 and ISO 27001 come up. A 30-minute call?\nMon 28 Dec, 11:00 AM IST")
+    assert ok("28 December at 11 AM, or 14 January at 4:30 PM, both work.")
+    for bad in ("See https://x.test", "It is on www.sprinto.com", "It costs $900 a month", "Yes, $500 is fine", "Take 20% off",
+                "We have helped 3,000 companies", "It takes 45 days"):
+        assert not ok(bad), bad
+
+
+def test_a_refused_answer_is_written_again_and_then_handed_over(tmp_path):
+    from sprinto_leads.sequence2 import Scheduler
+    prompts, bodies = [], ["We have 3,000 customers.", "Happy to help."]
+    llm = type("L", (), {"json": lambda self, p, s, **k: prompts.append(p) or {"subject": "Re: x", "body": bodies.pop(0)}})()
+    s = Scheduler(tmp_path, llm)
+    st = {"lead_id": "a", "subject": "x", "write_kind": "close", "history": []}
+    assert s.write_reply(st)["draft"]["body"] == "Happy to help." and "refused because it held" in prompts[1]
+    bodies[:] = ["Only $99.", "Only $89."]
+    out = s.write_reply(st)
+    assert "draft" not in out and "never gave" in out["handoff_reason"]
+
+
+def test_the_search_looks_at_more_companies_when_fewer_than_three_fit(tmp_path, monkeypatch):
+    from sprinto_leads import livesearch as ls
+    def search(fits, rows=30):
+        s = ls.LiveSearch(tmp_path, None)
+        s.s = {"id": "s1", "log": [], "companies": []}
+        s.new_fetcher = lambda: None
+        monkeypatch.setattr(ls, "resolve", lambda row, f, llm: {"domain": row["company"] + ".test", "company": row["company"]})
+        monkeypatch.setattr(ls, "research", lambda t, f, llm: {**t, "verdict": "review" if t["company"] in fits else "drop",
+                                                              "score": {"total": 50, "signals": []}, "pages": []})
+        s._research([{"company": f"c{i}"} for i in range(rows)], time.time())
+        return s.state()
+    few = search({"c0"})
+    assert len(few["companies"]) == few["target"] == 15 and any("Only 1 fit" in x["msg"] for x in few["log"])
+    enough = search({"c0", "c1", "c2"})
+    assert len(enough["companies"]) == enough["target"] == 10
+    assert len(search(set(), rows=12)["companies"]) == 12            # never more than there are
