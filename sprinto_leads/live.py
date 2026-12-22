@@ -278,7 +278,7 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
                         "msg": "The email bounced: that address does not exist"})
         if booked:
             b = th["booking"]
-            meetings.append({"company": name, "start": b.get("start") or (th.get("slot") or {}).get("start"),
+            meetings.append({"company": name, "contact": th.get("contact_name"), "start": b.get("start") or (th.get("slot") or {}).get("start"),
                              "label": b.get("label") or (th.get("slot") or {}).get("label"), "link": b.get("link"),
                              "invited": bool(b.get("event_id"))})
         talks.append({**card(lid, d), "status": status, "to": sent.get("to"), "said": said[-14:], "reading": rd,
@@ -294,7 +294,8 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
     return {"counters": {"shortlisted": len(found), "target": search.get("target", 10),
                          "fit": sum(1 for c in found if c["verdict"] in FITS), "sent": len(talks), "replies": replies,
                          "meetings": len(meetings), "reply_seconds": round(median(t for _, t in times[-10:])) if times else None,
-                         "search_cost": search.get("cost_usd"), "reply_cost": costs.get("per_reply"), "total_cost": costs.get("total")},
+                         "search_cost": search.get("cost_usd"), "reply_cost": costs.get("per_reply"), "total_cost": costs.get("total"),
+                         "cost_jobs": {k: {"calls": j["calls"], "usd": j["usd"]} for k, j in (costs.get("jobs") or {}).items()}},
             "search": {k: search.get(k) for k in ("running", "step", "error", "seconds", "companies", "started_at")},
             "ready": cards, "talks": talks, "log": log[:80], "meetings": sorted(meetings, key=lambda m: m["start"] or ""),
             "disagreement": pts[-12:],

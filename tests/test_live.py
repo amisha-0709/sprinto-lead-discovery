@@ -263,6 +263,7 @@ def test_live_page_over_http(tmp_path, monkeypatch):
     time.sleep(0.5)
     code, s = call(port, "/api/live")
     assert code == 200 and [c["to"] for c in s["ready"]] == ["ann@alpha.test", "ann@beta.test"] and s["gmail"]["connected"]
+    assert s["counters"]["cost_jobs"] == {}                                             # the Live page's cost breakdown
     mail = {"lead_id": "alpha.test", "to": "judge@demo.test", "subject": "SOC 2", "body": "Hi Ann, about Alpha.", "v": 1}
     assert call(port, "/api/live/send", {**mail, "body": " "})[0] == 400 and not google.sent
     assert call(port, "/api/live/send", mail)[0] == 200 and google.sent[0]["msg"]["To"] == "judge@demo.test"

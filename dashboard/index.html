@@ -238,6 +238,32 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
 .side :focus-visible { outline-color: #f7c61c; } .side .gmailbox .auto { color: #fffaf0; } .side .gmailbox .ok { color: #a9d8b4; } .side .gmailbox [style*="critical"] { color: #ff9d97 !important; }
 .gmailbox .auto input { background: #75634a; } .gmailbox .auto input:checked { background: #f7c61c; } .gmailbox .auto input:checked::after { background: #2b1d08; }
 .tw, #targets .card { overflow-x: auto; } .tw table { min-width: 940px; } .targets td:first-child { min-width: 170px; } .chip { display: inline-flex; align-items: center; justify-content: center; }
+/* Live: one screen for a demo. The middle card is the email until it is sent, then the conversation. */
+.tiles.t7 { grid-template-columns: 1.7fr repeat(6, minmax(0, 1fr)); margin-bottom: 12px; } .t7 .tile { padding: 12px 16px; } .t7 .v { font-size: 30px; white-space: nowrap; } .t7 .v small { font-size: 18px; color: var(--text-secondary); }
+.found { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 18px; align-items: end; } .found .k { grid-column: 1 / -1; }
+.segs { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; padding-bottom: 7px; } .segs i { height: 16px; border-radius: 5px; background: var(--track); transition: background-color .28s; }
+.segs .out { background: color-mix(in srgb, var(--s1) 45%, var(--track)); } .segs .fit { background: var(--s1); }
+.lv { display: grid; gap: 12px; grid-template-columns: 262px minmax(0, 1fr) 300px; } .lv .ph2 { margin-bottom: 6px; }
+.lvb { grid-column: 1 / 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .lvr { grid-column: 3; grid-row: 1 / 3; display: grid; gap: 12px; align-content: start; }
+.pick { display: block; width: 100%; text-align: left; border: 0; border-radius: 16px; padding: 12px; margin-bottom: 6px; background: none; }
+.pick[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--text-primary); } .pick:focus-visible { outline-offset: -4px; }
+.pick .a { display: flex; align-items: baseline; gap: 8px; } .pick .a b { font-size: 16px; font-weight: 600; margin-right: auto; overflow-wrap: anywhere; } .pick .a span { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.pick .w { display: block; color: var(--text-secondary); margin: 2px 0 8px; }
+.st { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; white-space: nowrap; } .st i { width: 9px; height: 9px; border-radius: 50%; background: var(--text-faint); }
+.st.go i { background: var(--warning); } .st.on i { background: var(--s6); } .st.ok i { background: var(--good); } .st.you i { background: var(--warning); border-radius: 2px; }
+.lvm { display: flex; flex-direction: column; min-height: 460px; } .lvm .ph2 h2 { font-size: 22px; }
+.meta { color: var(--text-secondary); display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; } .meta .lk { display: flex; gap: 14px; flex-wrap: wrap; }
+.linkish { border: 0; background: none; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; } .linkish:hover { background: none; }
+.lvf { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px 10px; align-items: center; } .lvf label { color: var(--text-secondary); }
+.lvm.editor textarea { flex: 1; margin-top: 10px; min-height: 230px; resize: none; } .lvm .actions { justify-content: flex-end; } .lvm .actions .er { margin: 0 auto 0 0; }
+.lvm .chat { flex: 1; min-height: 0; display: flex; } .lvm .convo { flex: 1; margin: 0; max-height: 60vh; }
+.dis { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: end; } .dis .big { font: 500 40px/1 Jost, Futura, sans-serif; } .bars { display: flex; gap: 8px; align-items: flex-end; height: 74px; }
+.bars div { flex: 1; min-height: 3px; background: var(--track); border-radius: 7px 7px 3px 3px; } .bars div:last-child { background: var(--s1); }
+@media (min-width: 1181px) { .lv { height: calc(100vh - 208px); min-height: 590px; grid-template-rows: minmax(0, 1fr) 158px; } .lvm, .lvr, .lvb { min-height: 0; } .lvr { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+  .lvl, .lvr > :last-child, .lvb > .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; } .lv .panel > .scroll { max-height: none; flex: 1; min-height: 0; } .lvm .convo { max-height: none; min-height: 0; } .lvm.editor textarea { min-height: 90px; }
+  .lvr > .rd { overflow: auto; max-height: 300px; } main:has([data-page="live"]:not([hidden])) { padding-bottom: 20px; } }
+@media (max-width: 1180px) { .lv { grid-template-columns: minmax(0, 1fr); } .lvr, .lvb { grid-column: 1; grid-row: auto; } .tiles.t7 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .t7 .found { grid-column: 1 / -1; } }
+@media (max-width: 700px) { .lvb { grid-template-columns: minmax(0, 1fr); } .tiles.t7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 [hidden] { display: none !important; }
 @media (max-width: 560px) { .rowx > button { grid-column: 1 / -1; margin-top: 8px; } .ph2 { flex-wrap: wrap; } }
 @media (max-width: 1240px) { .tiles.t8 { grid-template-columns: repeat(4, minmax(0, 1fr)); } .convos { grid-template-columns: 210px minmax(0, 1fr); } .convos > :last-child { grid-column: 1 / -1; } }
@@ -252,6 +278,7 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
 <body class="viz-root">
 <nav class="side" aria-label="Pages">
   <div class="brand">Sprinto Leads</div>
+  <a class="nav" href="#live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10"/></svg>Live</a>
   <a class="nav" href="#dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="10" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="13" y="11" width="8" height="10" rx="1.5"/><rect x="3" y="15" width="8" height="6" rx="1.5"/></svg>Dashboard</a>
   <a class="nav" href="#companies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5l8-2v18M12 9h8v12M3 21h18M7.500 8v0M7.500 12v0M7.500 16v0M16 13v0M16 17v0"/></svg>Companies</a>
   <a class="nav" href="#conversations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Conversations<span class=n id=need hidden></span></a>
@@ -266,8 +293,21 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
 <main>
   <div id="banner"></div>
 
+  <section class="page" data-page="live" hidden>
+    <div class="ph"><h1>Live</h1><button class="btn-primary btn-lg" data-find>Find new companies</button></div>
+    <div class="tiles t7" id="lvtiles"></div>
+    <div class="lv">
+      <div class="panel lvl"><div class="ph2"><h2>Companies that fit</h2></div><div class="scroll" id="lvlist"></div></div>
+      <div class="panel lvm" id="lvmain"></div>
+      <div class="lvr"><div class="panel rd" id="lvread"></div>
+        <div class="panel"><div class="ph2"><h2>Action log</h2></div><div class="log scroll" tabindex="0" aria-label="Action log" data-log></div></div></div>
+      <div class="lvb"><div class="panel"><div class="ph2"><h2>Meetings</h2></div><div class="scroll" data-calls></div></div>
+        <div class="panel" id="lvdis"></div></div>
+    </div>
+  </section>
+
   <section class="page" data-page="dashboard">
-    <div class="ph"><h1>Dashboard</h1><button class="btn-go btn-lg" id="find">Find new companies</button></div>
+    <div class="ph"><h1>Dashboard</h1><button class="btn-go btn-lg" data-find>Find new companies</button></div>
     <div class="stack">
       <div class="tiles" id="tiles"></div>
       <div class="grid2">
@@ -485,8 +525,8 @@ function renderNew() {
   const have = new Set(leads().map((l) => l.domain)), s = L.search, box = $("#newbox"), list = [...(s.companies || [])].reverse();
   if (!s.running) list.sort((x, y) => have.has(x.id) - have.has(y.id) || FIT(y.verdict) - FIT(x.verdict) || (y.score || 0) - (x.score || 0));
   box.hidden = !s.running && !list.length && !s.error;
-  const f = $("#find"), txt = s.running ? "Searching…" : "Find new companies";
-  f.disabled = s.running || L.read_only; if (f.textContent !== txt) f.textContent = txt;
+  const txt = s.running ? "Searching…" : "Find new companies";
+  document.querySelectorAll("[data-find]").forEach((f) => { f.disabled = s.running || L.read_only; if (f.textContent !== txt) f.textContent = txt; });
   const fit = list.filter((c) => FIT(c.verdict)).length;
   put(box, `<div class="ph2"><h2>From recent funding news</h2>${s.running ? `<span class="prog"><i class="spin"></i>${esc(s.step || "Starting")}…</span>` : ""}<span class="pill">${list.length} of ${L.counters.target}</span>${list.length ? `<span class="pill good">${fit} fit</span>` : ""}</div>
     ${s.error ? `<p class="er">${esc(s.error)}</p>` : ""}<div class="scroll" tabindex="0" aria-label="New companies">${list.map((c) => `<div class="rowx"><div><b class="co">${esc(c.company)}</b> &nbsp;${badge(c.verdict)}<div class="why">${esc(up(c.why))}</div>${srcLinks(c.sources)}</div>
@@ -501,8 +541,8 @@ function renderLive() {
   each("[data-log]", L.log.map((x, i) => `<div class="${esc(x.kind)}${SEEN && !SEEN.has(ids[i]) ? " nw" : ""}"><time>${hm(x.at)}</time><i></i><span>${x.who ? `<b>${esc(x.who)}</b> ` : ""}${esc(x.msg)}</span></div>`).join("") || '<p class="nil">Everything the agent does shows up here.</p>');
   SEEN = new Set(ids);
   each("[data-calls]", L.meetings.map((m) => { const d = new Date(m.start), p = (o) => d.toLocaleString("en-GB", { timeZone: TZ, ...o });
-    return `<div class="call"><span class="d">${p({ weekday: "short" })}<b>${p({ day: "numeric" })}</b></span><div><b>${esc(m.company)}</b><br>${d.toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" })} IST</div>${m.invited ? '<span class="pill good">Invite sent</span>' : ""}</div>`; }).join("") || '<p class="nil">No calls booked yet.</p>');
-  renderTalks();
+    return `<div class="call"><span class="d">${p({ weekday: "short" })}<b>${p({ day: "numeric" })}</b></span><div><b>${esc([m.contact, m.company].filter(Boolean).join(", "))}</b><br>${d.toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" })} IST</div>${m.invited ? '<span class="pill good">Invite sent</span>' : ""}</div>`; }).join("") || '<p class="nil">No calls booked yet.</p>');
+  renderTalks(); renderOne();
   const v = L.disagreement, avg = (a) => Math.round(a.reduce((q, x) => q + x.value, 0) / a.length), k = Math.min(3, Math.floor(v.length / 2));
   put($("#dis"), `<div class="ph2"><h2>Disagreement score</h2>${k ? `<span class="pill ${avg(v.slice(-k)) < avg(v.slice(0, k)) ? "good" : ""}">${avg(v.slice(0, k))}% → ${avg(v.slice(-k))}%</span>` : ""}</div>` +
     lineChart(v.map((x, i) => ({ n: i + 1, company: x.company, disagreement: x.value, action: "edit" })), { W: 420, R: 14, one: true }));
@@ -513,12 +553,79 @@ function renderTalks() {
   each("[data-threads]", T.map((x) => `<button class="thr" data-talk="${esc(x.id)}" aria-pressed="${x.id === TALK}"><span>${esc(x.company)}</span>${tpill(x)}</button>`).join("") || '<p class="nil">No emails sent yet.</p>');
   const chat = $("#chat");
   if (!t) { put(chat, '<p class="nil">Send an email to start a conversation.</p>'); each("[data-reading]", '<div class="ph2"><h2>How the agent read it</h2></div><p class="nil">Waiting for the first reply.</p>'); return; }
+  if (put(chat, `<div class="ph2"><h2>${esc(t.company)}</h2>${tpill(t)}<button data-open="${esc(t.id)}">Full record</button></div>${convoHtml(t)}`)) toEnd(chat);
+  each("[data-reading]", readHtml(t, true));
+}
+const toEnd = (el) => { const y = el.querySelector(".convo"); if (y) y.scrollTop = y.scrollHeight; };
+function convoHtml(t) {
   const wait = { waiting: "Waiting for their reply", answering: "The agent is answering…", you: "Passed to you. The agent has not answered.", stopped: "No reply sent, on purpose.", bounced: "This address does not exist." }[t.status];
-  if (put(chat, `<div class="ph2"><h2>${esc(t.company)}</h2>${tpill(t)}<button data-open="${esc(t.id)}">Full record</button></div><div class="convo scroll" style="max-height:62vh" tabindex="0" aria-label="Conversation" aria-live="polite">${t.said.map((m) =>
-    `<div class="m ${m.who === "us" ? "us" : "them"}"><span class="who">${m.who === "us" ? "Sprinto" : esc(t.contact.name || t.to)} · ${hm(m.at)}</span>${esc(m.text)}</div>`).join("")}${wait ? `<p class="nil">${wait}</p>` : ""}</div>`)) { const y = chat.querySelector(".convo"); y.scrollTop = y.scrollHeight; }
-  const r = t.reading, tone = { interested: "good", confirms: "good", counter_proposes: "good", question: "good", maybe: "warn", needs_human: "warn", unclear: "warn" };
-  each("[data-reading]", `<div class="ph2"><h2>How the agent read it</h2></div>` + (r ? `<p style="margin:0"><b>${esc(t.company)}</b> &nbsp;<span class="pill ${tone[r.kind] || ""}">${esc(r.label)}</span></p>${r.quote ? `<blockquote>“${esc(r.quote)}”</blockquote>` : ""}
-    <dl style="margin:0"><dt>Why</dt><dd>${esc(r.why || "—")}</dd><dt>What it did</dt><dd>${esc(r.did || "Writing an answer…")}</dd></dl>` : `<p class="nil">${t.status === "answering" ? "Reading their reply…" : t.status === "bounced" ? "The email did not arrive." : "Waiting for their reply."}</p>`));
+  return `<div class="convo scroll" style="max-height:62vh" tabindex="0" aria-label="Conversation" aria-live="polite">${t.said.map((m) =>
+    `<div class="m ${m.who === "us" ? "us" : "them"}"><span class="who">${m.who === "us" ? "Sprinto" : esc(t.contact.name || t.to)} · ${hm(m.at)}</span>${esc(m.text)}</div>`).join("")}${wait ? `<p class="nil">${wait}</p>` : ""}</div>`;
+}
+function readHtml(t, named) {
+  const r = t?.reading, tone = { interested: "good", confirms: "good", counter_proposes: "good", question: "good", maybe: "warn", needs_human: "warn", unclear: "warn" };
+  return `<div class="ph2"><h2>How the agent read it</h2></div>` + (r ? `<p style="margin:0">${named ? `<b>${esc(t.company)}</b> &nbsp;` : ""}<span class="pill ${tone[r.kind] || ""}">${esc(r.label)}</span></p>${r.quote ? `<blockquote>“${esc(r.quote)}”</blockquote>` : ""}
+    <dl style="margin:0"><dt>Why</dt><dd>${esc(r.why || "—")}</dd><dt>What it did</dt><dd>${esc(r.did || "Writing an answer…")}</dd></dl>` : `<p class="nil">${!t ? "Send the email first." : t.status === "answering" ? "Reading their reply…" : t.status === "bounced" ? "The email did not arrive." : "Waiting for their reply."}</p>`);
+}
+
+/* ---- the Live page: pick a company, send its email, watch the conversation ---- */
+let LV = null, LVO = [], LVK = "", LVN = 0;          // the open company, the list's order, what the middle card shows, emails sent from here
+const EDITS = {};                                  // unsent changes per company, so switching never loses them
+const LIVE = { waiting: ["on", "Waiting for reply"], answering: ["on", "Agent is answering"], answered: ["on", "Answered"], booked: ["ok", "Call booked"], you: ["you", "Needs you"],
+  stopped: ["", "Asked to stop"], closed: ["", "Closed"], bounced: ["you", "Bounced"] };
+const liveSt = (t) => { const [c, x] = t.status === "ready" ? ["go", "Ready to send"] : LIVE[t.status]; return `<span class="st ${c}"><i></i>${esc(t.status === "answered" && t.reading?.label || x)}</span>`; };
+function liveList() {                              // ready to send first, then the conversations; a company keeps its place once shown
+  const by = new Map([...L.ready, ...L.talks].map((c) => [c.id, c]));
+  LVO = LVO.filter((i) => by.has(i)); for (const i of by.keys()) if (!LVO.includes(i)) LVO.push(i);
+  return LVO.map((i) => by.get(i));
+}
+function renderOne() {
+  const c = L.counters, list = liveList(), found = L.search.companies || [], jobs = Object.entries(c.cost_jobs || {}).filter(([, j]) => j.calls);
+  const say = { search: "searches", reply: "replies", draft: "drafts", evals: "evals", other: "other" };
+  const tip = jobs.map(([k, j]) => `${up(say[k] || k)}: ${usd(j.usd)}, ${j.calls} AI calls`).join(" · ");
+  put($("#lvtiles"), `<div class="tile found"><div class="k">Companies found</div><div class="v">${found.length} <small>of ${c.target}</small></div><div class="segs" aria-hidden="true">${Array.from({ length: c.target }, (_, i) => `<i class="${found[i] ? FIT(found[i].verdict) ? "fit" : "out" : ""}"></i>`).join("")}</div></div>` +
+    [["Fit", c.fit], ["Emails sent", c.sent], ["Replies", c.replies], ["Reply time", c.reply_seconds == null ? "—" : c.reply_seconds < 120 ? `${c.reply_seconds} s` : `${Math.round(c.reply_seconds / 60)} min`], ["Calls booked", c.meetings]].map(tile).join("") +
+    `<div class="tile"${tip ? ` data-tip="${esc(tip)}"` : ""}><div class="k">Cost</div><div class="v">${usd(c.total_cost)}</div></div>`);
+  if (!list.some((x) => x.id === LV)) LV = (list.find((x) => x.status === "ready") || list[0])?.id ?? null;
+  const t = list.find((x) => x.id === LV);
+  const keep = document.activeElement?.dataset?.lv;       // redrawing the list must not drop the keyboard's place
+  if (put($("#lvlist"), list.map((x) => `<button class="pick" data-lv="${esc(x.id)}" aria-pressed="${x.id === LV}"><span class="a"><b>${esc(x.company)}</b><span>${x.score ?? ""}</span></span><span class="w">${esc(up(x.why))}</span>${liveSt(x)}</button>`).join("") || '<p class="nil">No company is ready to email yet.</p>') && keep)
+    [...document.querySelectorAll("[data-lv]")].find((b) => b.dataset.lv === keep)?.focus();
+  put($("#lvread"), readHtml(t && t.status !== "ready" ? t : null));
+  renderMid(t);
+  const v = L.disagreement.slice(-8), last = v.at(-1);
+  put($("#lvdis"), `<div class="ph2"><h2>Disagreement score</h2></div>` + (last ? `<div class="dis"><div><div class="big">${last.value}%</div><div class="sub">of the last draft changed</div></div><div class="bars">${v.map((x) => `<div style="height:${x.value}%" data-tip="${esc(x.company)}: ${x.value}% changed"></div>`).join("")}</div></div>` : '<p class="nil">Shows after your first review.</p>'));
+}
+function renderMid(t) {
+  const box = $("#lvmain"); if (!t) { LVK = ""; box.classList.remove("editor"); put(box, '<p class="nil">Nothing to send yet.</p>'); return; }
+  const top = `<div class="ph2"><h2>${esc(t.company)}</h2>${t.status === "ready" ? "" : liveSt(t)}</div><div class="meta"><span>${esc([t.contact.name, t.contact.title].filter(Boolean).join(", "))}</span><span class="pill">Demo only</span>${srcLinks(t.sources)}<button class="linkish" data-why="${esc(t.id)}">Score details</button></div>`;
+  if (t.status !== "ready") { LVK = ""; box.classList.remove("editor"); if (put(box, `${top}<div class="chat">${convoHtml(t).replace(' style="max-height:62vh"', "")}</div>`)) toEnd(box); return; }
+  const can = !L.read_only && L.gmail?.connected, x = EDITS[t.id] || { to: L.demo_recipient || t.to || "", subject: t.draft.subject, body: t.draft.body, v: t.draft.v };
+  const key = [t.id, x.v, can, L.demo_recipient].join("|");
+  if (key === LVK || (LVK.startsWith(t.id + "|") && box.contains(document.activeElement))) return;     // never redraw under someone typing
+  LVK = key; WAS.delete(box); box.classList.add("editor");
+  box.innerHTML = `${top}<div class="lvf"><label for="lvto">To</label><input id="lvto" type="email" list="mine" autocomplete="off" spellcheck="false" ${L.demo_recipient ? "readonly" : ""}><label for="lvsubj">Subject</label><input id="lvsubj"></div>
+    <textarea id="lvbody" aria-label="Email"></textarea><div class="actions"><p class="er" id="lver" role="alert"></p><button class="btn-go btn-lg" id="lvsend" ${can ? "" : "disabled"}>${can ? "Approve &amp; send" : "Connect Gmail to send"}</button></div>`;
+  $("#lvto").value = x.to; $("#lvsubj").value = x.subject; $("#lvbody").value = x.body;
+  let armed = false; const btn = $("#lvsend"), err = (m, el) => { $("#lver").textContent = m; el?.focus(); };
+  const now = () => ({ to: $("#lvto").value, subject: $("#lvsubj").value, body: $("#lvbody").value, v: x.v });
+  for (const id of ["#lvto", "#lvsubj", "#lvbody"]) $(id).oninput = () => { EDITS[t.id] = now(); if (armed) btn.textContent = "Approve & send"; armed = false; err(""); };
+  btn.onclick = async () => {
+    const m = now(), to = m.to.trim(), real = to.toLowerCase() === (t.email || "").toLowerCase();
+    if (!to || !$("#lvto").checkValidity()) return err("Enter an email address.", $("#lvto"));
+    if (!m.subject.trim()) return err("Add a subject.", $("#lvsubj")); if (!m.body.trim()) return err("Add a message.", $("#lvbody"));
+    // the contact's own address: one more click, because it reaches a real person
+    if (real && !armed) { armed = true; EDITS[t.id] = m; btn.textContent = `Send to ${(t.contact.name || "the contact").split(" ")[0]} for real?`; return; }
+    btn.disabled = true; btn.textContent = "Sending…"; err("");
+    try {
+      await api("/api/live/send", { lead_id: t.id, to, subject: m.subject, body: m.body, v: m.v });
+      if (!real) $("#mine").innerHTML = `<option value="${esc(to)}">`;
+      delete EDITS[t.id]; TALK = t.id; LVN++; flash(`Sent to ${to}`);
+      const next = LVN < 3 && liveList().find((c) => c.status === "ready" && c.id !== t.id);     // three in a row, then stay with the conversation
+      if (next && LV === t.id) LV = next.id;
+      if (document.activeElement === btn) btn.blur(); renderOne(); poll(); refresh();
+    } catch (e) { if (btn.isConnected) { btn.disabled = false; armed = false; btn.textContent = "Approve & send"; err(up(e.message)); } else flash(up(e.message)); }
+  };
 }
 async function poll() {
   clearTimeout(PT);
@@ -536,13 +643,13 @@ async function poll() {
 }
 
 /* ---- pages ---- */
-const PAGES = ["dashboard", "companies", "conversations", "metrics", "evals"];
+const PAGES = ["live", "dashboard", "companies", "conversations", "metrics", "evals"];
 function route() {
   const p = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard";
   document.querySelectorAll(".page").forEach((x) => { x.hidden = x.dataset.page !== p; });
   document.querySelectorAll(".nav").forEach((a) => a.getAttribute("href") === "#" + p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   document.title = up(p) + " · Sprinto Leads"; scrollTo(0, 0);
-  const c = document.querySelector("#chat .convo"); if (c) c.scrollTop = c.scrollHeight;
+  toEnd($("#chat")); toEnd($("#lvmain"));
   if (p === "evals") loadEvals();
 }
 addEventListener("hashchange", route);
@@ -942,6 +1049,8 @@ document.addEventListener("click", (e) => {
   const cp = e.target.closest("[data-copy]"); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy); cp.textContent = "✓"; e.stopPropagation(); return; }
   if (e.target.closest("[data-copy-draft]")) { navigator.clipboard?.writeText($("#subj").value + "\n\n" + $("#body").value); e.target.textContent = "Copied"; return; }
   const op = e.target.closest("[data-open]"); if (op) { const i = leads().findIndex((l) => l.domain === op.dataset.open); if (i >= 0) { BACK = op; openDetail(i); } return; }
+  const lv = e.target.closest("[data-lv]"); if (lv) { LV = lv.dataset.lv; renderOne(); return; }
+  const wy = e.target.closest("[data-why]"); if (wy) { const i = leads().findIndex((l) => l.domain === wy.dataset.why); if (i >= 0) { BACK = wy; TAB = "evidence"; openDetail(i, true); } return; }
   const th = e.target.closest("[data-talk]"); if (th) { TALK = th.dataset.talk; renderTalks(); return; }
   const ev = e.target.closest("[data-ev]"); if (ev) { EVF = ev.dataset.ev; drawEvals(); return; }
   if (e.target.closest("a")) return;
@@ -954,10 +1063,10 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ") && !/TEXTAREA|INPUT|BUTTON/.test(e.target.tagName)) { const t = e.target.closest("tr[data-i], .chip"); if (t) { e.preventDefault(); t.click(); } }
 });
 $("#close").onclick = () => { if (DIRTY && !confirm("Discard your unsaved edits?")) return; DIRTY = false; closeDrawer(); };
-$("#find").onclick = async () => { $("#find").disabled = true; try { await api("/api/live/search", {}); } catch (e) { flash(up(e.message)); } poll(); if (L && !L.search.running) $("#find").disabled = false; };
+document.querySelectorAll("[data-find]").forEach((f) => { f.onclick = async () => { f.disabled = true; try { await api("/api/live/search", {}); } catch (e) { flash(up(e.message)); } poll(); if (L && !L.search.running) f.disabled = false; }; });
 $("#evrun").onclick = () => startEvals(""); $("#evfresh").onclick = () => startEvals("fresh");
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
-addEventListener("beforeunload", (e) => { if (DIRTY) e.preventDefault(); });
+addEventListener("beforeunload", (e) => { if (DIRTY || Object.keys(EDITS).length) e.preventDefault(); });
 $("#q").oninput = () => S && renderRows();
 $("#theme").onclick = () => { const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; r.dataset.theme = dark ? "light" : "dark"; try { localStorage.setItem("theme", r.dataset.theme); } catch { /* private window */ } };
 try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch { /* private window */ }
