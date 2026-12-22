@@ -288,6 +288,8 @@ function scoreBar(score, verdict) {
     <div class="bar">${segs}<span class="tick" style="left:40%" data-tip="40: review threshold"></span><span class="tick" style="left:70%" data-tip="70: qualify threshold"></span></div>`;
 }
 const reviewable = (l) => ["qualify", "review"].includes(l.verdict);
+// a company ruled out after it was emailed keeps its conversation on screen
+const hasDraft = (l) => reviewable(l) || draftOf(l)?.status === "sent";
 function pocCell(l) {
   if (!reviewable(l)) return `<span class="faint">not searched (below the score)</span>`;
   const c = l.contact;
@@ -304,7 +306,7 @@ function emailCell(l) {
 }
 function draftCell(l) {
   const d = draftOf(l), last = latest(l);
-  if (!reviewable(l) || !l.contact) return '<span class="faint">—</span>';
+  if (!hasDraft(l) || !l.contact) return '<span class="faint">—</span>';
   if (!last) return `<span class="faint">${d?.error ? "draft failed: " + esc(d.error) : "drafting…"}</span>`;
   const [label, cls] = STATUS[d.status] || [d.status, ""], rec = recordOf(l);
   return `<span class="pill ${cls}">${label}</span>
@@ -324,7 +326,7 @@ function renderTiles() {
   const n = (k) => L.filter((l) => k.includes(l.verdict)).length;
   const withEmail = L.filter((l) => reviewable(l) && l.contact && l.email?.address);
   const verified = withEmail.filter((l) => l.email.verified).length;
-  const pending = Object.values(S.drafts).filter((x) => x.status === "pending").length;
+  const pending = L.filter((l) => reviewable(l) && draftOf(l)?.status === "pending").length;
   const first = recs.slice(0, 2), last = recs.slice(-2);
   const avg = (a) => a.length ? Math.round(a.reduce((s, r) => s + r.disagreement, 0) / a.length) : null;
   const trend = recs.length >= 3 ? `first ${avg(first)}% → last ${avg(last)}%` : "review a few drafts";
@@ -502,7 +504,7 @@ function toNote(l, typed) {
   return l.email?.verified ? "Verified by Hunter.io" : esc(l.email?.method ? `Unverified: ${l.email.method}` : "Unverified");
 }
 function draftHtml(l) {
-  if (!reviewable(l)) return `<div class="note">No draft: ${esc(l.company)} did not pass the ICP score, so no contact was searched.</div>`;
+  if (!hasDraft(l)) return `<div class="note">No email for ${esc(l.company)}: ${esc(l.short_circuit || "it did not pass the ICP score")}.</div>`;
   if (!l.contact) return `<div class="note">No draft: nobody on the decision-maker ladder was found. Hand this one to a human.</div>`;
   const d = draftOf(l), last = latest(l), rec = recordOf(l);
   if (!last) return `<div class="note">${d?.error ? "Drafting failed: " + esc(d.error) : "Drafting…"}</div>`;
@@ -548,7 +550,7 @@ function openDetail(i, keepTab) {
   if (DIRTY && SEL !== i && !confirm("Discard your unsaved edits?")) return;
   if (SEL !== i) { DIRTY = false; REEDIT = null; OPENED = null; }
   SEL = i; const l = leads()[i];
-  if (!keepTab) TAB = reviewable(l) && l.contact ? "draft" : "evidence";
+  if (!keepTab) TAB = hasDraft(l) && l.contact ? "draft" : "evidence";
   $("#dhd").innerHTML = `<h2>${esc(l.company)}</h2><div class="sub">${l.domain ? link("https://" + l.domain, l.domain) : "no website"} · ${badge(l.verdict)} · score ${l.score?.total ?? "—"}</div>`;
   document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", t.dataset.tab === TAB));
   $("#dbd").innerHTML = TAB === "draft" ? draftHtml(l) : evidenceHtml(l);

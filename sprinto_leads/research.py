@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 from . import ats, config
 from .clean import clean_html, same_site
 from .evidence_map import PAGES, RUNGS
-from .extract import extract_fields
+from .extract import CERT_RE, certs, extract_fields
 from .llm import LLMError
 from .scoring import band, decided, filled, held_certs, score
 
@@ -185,6 +185,53 @@ def gates(fields: dict) -> str | None:
     return None
 
 
+TRUST_HOSTS = ("safebase", "vanta", "drata", "trustcenter")
+
+
+def certification_doubt(fields: dict, pages: list, rejected: list) -> str | None:
+    """Why 'not certified' can't be trusted here. Such a company may still be reviewed, never auto-qualified."""
+    if filled(fields, "certifications"):
+        return None
+    for p in pages:
+        host = urlparse(p["url"]).netloc
+        if p["type"] == "trust" and p["ok"] and (host.startswith("trust.") or any(h in host for h in TRUST_HOSTS)):
+            return f"runs a trust center ({host}) but no certification could be read from it: check by hand"
+    if any(r["field"] == "certifications" and r["why"] == "quote not on page" and CERT_RE.search(str(r.get("quote")))
+           for r in rejected):
+        return "the site seems to claim a certification, but the quote could not be verified: check by hand"
+    return None
+
+
+def recheck(lead: dict) -> dict:
+    """Apply today's certification rules to a lead saved by an earlier run: same evidence, no fetches, no model."""
+    if lead.get("verdict") not in ("qualify", "review", "drop") or not lead.get("score"):
+        return lead
+    fields, rejected = dict(lead.get("fields") or {}), lead.get("rejected") or []
+    f = fields.get("certifications")
+    if f:
+        fields["certifications"] = {**f, "value": certs(f["value"], f.get("quote") or "")}
+    else:   # a quote that was on the page, but in a spelling the old rule did not know (ISO/IEC 27001)
+        for r in rejected:
+            if r["field"] == "certifications" and r["why"] == "quote does not name a certification":
+                value = certs(r.get("value"), r.get("quote") or "")
+                if value:
+                    fields["certifications"] = {"value": value, "quote": r["quote"], "url": r.get("url"), "page": "home"}
+                    break
+    if held_certs(fields):
+        s = lead["score"]
+        lost = sum(x["points"] for x in s["signals"] if x["key"] == "cert_gap")
+        signals = [{**x, "points": 0, "earned": False, "settled": True} if x["key"] == "cert_gap" else x
+                   for x in s["signals"]]
+        return {**lead, "fields": fields, "verdict": "disqualified", "short_circuit": gates({"certifications": fields["certifications"]}),
+                "score": {**s, "signals": signals, **{k: s[k] - lost for k in ("total", "min", "max")}}}
+    doubt = certification_doubt(fields, lead.get("pages") or [], rejected)
+    if not doubt:
+        return lead
+    flags = lead.get("flags") or []
+    return {**lead, "flags": flags if doubt in flags else flags + [doubt],
+            "verdict": "review" if lead["verdict"] == "qualify" else lead["verdict"]}
+
+
 def finish(company, fields, rejected, pages, flags, tried, verdict, short=None, fetches=0, emails=()):
     news = company.get("news") or {}
     s = score(fields, tried, news)
@@ -192,6 +239,11 @@ def finish(company, fields, rejected, pages, flags, tried, verdict, short=None, 
         verdict = band(s["total"])
         if "sells_to_business" not in fields:
             flags.append("B2B fit not confirmed on site: manual review")
+            if verdict == "qualify":
+                verdict = "review"
+        doubt = certification_doubt(fields, pages, rejected)
+        if doubt:
+            flags.append(doubt)
             if verdict == "qualify":
                 verdict = "review"
         if "trust" in tried and not any(p["type"] == "trust" and p["ok"] for p in pages):

@@ -82,7 +82,10 @@ on each draft; the To address can be edited before approving, and the edit is ke
    code what is still missing, and fetch only the next page that can answer it:
    trust/security → about/product → careers (or its Greenhouse / Lever / Ashby job-board JSON) →
    pricing → customers. It stops when:
-   - a gate settles it: **already certified** or **not B2B** → disqualified, no more fetches;
+   - a gate settles it: **already certified** or **not B2B** → disqualified, no more fetches. A SOC 2, ISO 27001, PCI DSS,
+     FedRAMP or HITRUST badge on the company's own site counts as certified, even with no word like "certified" beside it.
+     GDPR and HIPAA are laws, so a badge alone doesn't count. A trust center that gave no answer is flagged for a hand
+     check, and the company can't be more than "review";
    - the score band can no longer change (the worst case already clears 70, or the best case can't reach 40);
    - the budget is spent: **4 fetches beyond the homepage**, then the company is flagged for a human.
 4. **Rubric 2** scores six signals out of 100 in plain code: 70+ qualify, 40–69 review, under 40 drop.

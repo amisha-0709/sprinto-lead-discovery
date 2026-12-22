@@ -20,6 +20,8 @@ from .knowledge import Knowledge
 from .suppress import Suppression
 from .llm import LLM
 from .metrics import compute
+from .pipeline import ORDER
+from .research import recheck
 from .review import REPLY_STATUS, Reviewer
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,7 +30,11 @@ ROOT = Path(__file__).resolve().parent.parent
 def load(data_dir: Path):
     live = data_dir / "leads.json"
     if live.exists():
-        return json.loads(live.read_text()), data_dir, False
+        run = json.loads(live.read_text())
+        # a run saved before a rule changed is shown under today's rules; the file itself is never rewritten
+        run["leads"] = sorted(map(recheck, run["leads"]),
+                              key=lambda l: (ORDER.get(l["verdict"], 9), -((l.get("score") or {}).get("total") or 0)))
+        return run, data_dir, False
     demo = ROOT / "examples"
     return json.loads((demo / "demo_leads.json").read_text()), demo, True
 

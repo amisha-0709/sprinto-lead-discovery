@@ -34,7 +34,8 @@ where its data lives, so the score would have been a guess. Rows 4–9 fill that
 `/careers` is rung one for stage: one request answers rows 3, 5, 6 and 9.
 
 **Two of three answered, one unknown?** Stage unknown → qualify at a lower rank, flagged.
-B2B unknown → at most "review". Certification unknown → treated as not certified, flagged.
+B2B unknown → at most "review". Certification unknown → treated as not certified, flagged;
+if the company runs a trust center that could not be read, it is at most "review".
 
 ## Decisions worth defending
 

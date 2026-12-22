@@ -53,8 +53,11 @@ def _rate(num: int, den: int) -> float | None:
 def compute(run: dict, drafts: dict, s2: dict, crm: list, now: datetime) -> dict:
     leads = run.get("leads") or []
     disc = run.get("discovery") or {}
-    # only drafts for this run's reachable leads: an earlier run's, or a rescored lead's, would break the funnel
-    live = {l.get("domain") for l in leads if l.get("verdict") in ("qualify", "review")}
+    # only drafts for this run's reachable leads: an earlier run's, or a rescored lead's, would break the funnel.
+    # A company emailed before it was ruled out still counts, or its reply and meeting would come from nowhere.
+    reach = [l for l in leads if l.get("verdict") in ("qualify", "review")
+             or (drafts.get(l.get("domain")) or {}).get("status") == "sent"]
+    live = {l.get("domain") for l in reach}
     d = [x for k, x in drafts.items() if k in live]
     status = lambda *s: sum(1 for x in d if x.get("status") in s)
     sent = [x for x in d if x.get("status") == "sent"]
@@ -68,9 +71,8 @@ def compute(run: dict, drafts: dict, s2: dict, crm: list, now: datetime) -> dict
         ("headlines", "Funding headlines read", disc.get("headlines")),
         ("rubric1", "Passed Rubric 1 (Series A–C, B2B)", disc.get("passed_rubric1")),
         ("researched", "Researched", len(leads)),
-        ("fit", "Qualified or review", sum(1 for l in leads if l.get("verdict") in ("qualify", "review"))),
-        ("email", "POC with an email", sum(1 for l in leads if l.get("verdict") in ("qualify", "review")
-                                           and l.get("contact") and (l.get("email") or {}).get("address"))),
+        ("fit", "Qualified, review or already emailed", len(reach)),
+        ("email", "POC with an email", sum(1 for l in reach if l.get("contact") and (l.get("email") or {}).get("address"))),
         ("drafted", "Drafted", sum(1 for x in d if x.get("versions"))),
         ("approved", "Approved by you", status("approved", "edited", "sent")),
         ("sent", "Sent", len(sent)),

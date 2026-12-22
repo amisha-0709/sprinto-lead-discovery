@@ -166,6 +166,9 @@ class Reviewer:
             raise PermissionError("demo data is read-only")
         if lid.lower().removeprefix("www.") in config.EXISTING_CUSTOMERS:
             raise PermissionError(f"{lid} is an existing Sprinto customer: no cold outreach")
+        lead = self.lead(lid) or {}
+        if lead.get("verdict") == "disqualified":
+            raise PermissionError(f"{lead.get('company') or lid} is ruled out ({lead.get('short_circuit')}): no cold outreach")
         to = config.DEMO_RECIPIENT or (to or "").strip()
         if not EMAIL_RE.fullmatch(to):
             raise ValueError("a valid To address is needed")

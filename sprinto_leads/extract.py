@@ -61,14 +61,21 @@ def validate(raw: dict, wanted: list, page: Clean, url: str, page_type: str) -> 
 
 
 LIST_FIELDS = {"enterprise_customers", "security_features", "compliance_roles", "regulated_buyers", "cloud_stack"}
-CERT_RE = re.compile(r"soc ?[12]|iso[ /-]?27001|iso[ /-]?27701|iso[ /-]?42001|hipaa|pci[ -]?dss|gdpr|fedramp|hitrust", re.I)
+ISO = r"iso(?: ?/ ?iec)?[ /-]?"
+CERT_RE = re.compile(rf"\bsoc ?[123](?!\d)|aicpa soc|{ISO}(?:27001|27701|42001)|hipaa|pci[ -]?dss|gdpr|fedramp|hitrust", re.I)
+# Certifications an outside auditor grants. Companies show these as a bare badge ("SOC 2 Type II"), so naming one
+# as their own is the claim. GDPR and HIPAA are laws, not certificates: those still need a held-status word.
+AUDITED = [re.compile(p, re.I) for p in (r"\bsoc ?[123](?!\d)|aicpa soc", ISO + r"27001", ISO + r"27701", ISO + r"42001",
+                                         r"pci[ -]?dss", r"fedramp", r"hitrust")]
+NOT_OWN_RE = re.compile(r"\b(help(s|ing)?|automat\w+|read(y|iness)|roadmap|checklist|requirements?|your (soc|iso|pci)|"
+                        r"get(ting)? (soc|iso|pci|certified|compliant))\b", re.I)
 HELD_RE = re.compile(r"\b(certified|compliant|attested|audited|accredited|achieved|holds?|type (ii|2) report)\b", re.I)
 PURSUING_RE = re.compile(r"in progress|underway|pursuing|working (towards|toward|on)|expected|planned|preparing", re.I)
 
 
 def certs(value, quote: str) -> list[dict]:
-    """Keep only certifications the quote really names. 'certified' must be backed by a held-status
-    word and no 'in progress' wording, or it is downgraded to 'in_progress'/'mentioned'."""
+    """Keep only certifications the quote really names. 'certified' must be backed by a held-status word, or be
+    an audited certification shown as a badge; 'in progress' wording always downgrades it."""
     if not CERT_RE.search(quote or ""):
         return []
     items = value if isinstance(value, list) else [value]
@@ -79,10 +86,20 @@ def certs(value, quote: str) -> list[dict]:
         if not isinstance(c, dict) or not c.get("name"):
             continue
         status = str(c.get("status") or "mentioned").lower()
-        if status == "certified" and (not HELD_RE.search(quote) or PURSUING_RE.search(quote)):
-            status = "in_progress" if PURSUING_RE.search(quote) else "mentioned"
+        if status in ("certified", "mentioned"):
+            if PURSUING_RE.search(quote):
+                status = "in_progress" if status == "certified" else status
+            elif badge(str(c["name"]), quote):
+                status = "certified"
+            elif status == "certified" and not HELD_RE.search(quote):
+                status = "mentioned"
         out.append({"name": str(c["name"]), "status": status})
     return out
+
+
+def badge(name: str, quote: str) -> bool:
+    """The quote shows this audited certification as the company's own, not as something it helps customers get."""
+    return not NOT_OWN_RE.search(quote) and any(rx.search(name) and rx.search(quote) for rx in AUDITED)
 
 
 def to_int(v):
