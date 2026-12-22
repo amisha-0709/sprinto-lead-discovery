@@ -9,7 +9,9 @@ from .clean import ascii_fold
 
 FIXED_RULES = """Fixed rules (never break these):
 1. Open with one specific, verifiable fact about this company from the FACTS list. No generic praise, no "I hope this finds you well".
-2. Connect that fact to a compliance consequence (enterprise security reviews, SOC 2 / ISO 27001 / GDPR readiness) before naming Sprinto.
+2. Connect that fact to a compliance consequence (enterprise security reviews, SOC 2 / ISO 27001 / GDPR readiness) before naming Sprinto. Nobody has told you what happens
+   inside their company, so say it about companies like theirs, or as your own belief ("I believe..."). Never state or suggest that
+   their deals, sales cycle, team or workload are already affected.
 3. Mention Sprinto once, in one sentence: Sprinto automates compliance certification (SOC 2, ISO 27001, GDPR) for SaaS companies.
 4. End with one short ask (under 15 words) for a 30-minute intro call. No calendar links.
 5. 70-120 words in the body. Plain text. No bullet points, no exclamation marks.
