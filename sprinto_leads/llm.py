@@ -51,7 +51,10 @@ class LLM:
 
     def json(self, prompt: str, system: str, model: str | None = None, max_tokens: int = 2000) -> dict | list:
         try:
-            out = self._ask(prompt, system, model, max_tokens)
+            try:
+                out = self._ask(prompt, system, model, max_tokens)
+            except ValueError:                       # broken JSON is a one-off slip: ask once more
+                out = self._ask(prompt, system, model, max_tokens)
         except LLMError as e:
             self.blocked = account_problem(str(e)) or self.blocked
             raise

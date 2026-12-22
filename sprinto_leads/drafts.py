@@ -14,6 +14,7 @@ FIXED_RULES = """Fixed rules (never break these):
    inside their company, so say it about companies like theirs, or as your own belief ("I believe..."). Never state or suggest that
    their deals, sales cycle, team or workload are already affected.
 3. Mention Sprinto once, in one sentence: Sprinto automates compliance certification (SOC 2, ISO 27001, GDPR) for SaaS companies.
+   Add no other benefit or claim about it ("so that evidence stays current"), unless the wording comes from the Growth Lead's own edits below.
 4. End with one short ask (under 15 words) for a 30-minute intro call. No calendar links.
 5. 70-120 words in the body. Plain text. No bullet points, no exclamation marks.
 6. Use only facts from the FACTS list. Never invent customers, numbers, deadlines or claims about Sprinto.

@@ -4,6 +4,8 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from sprinto_leads import config, evals, inbox, live, server
 from sprinto_leads.gmail import Gmail
 from sprinto_leads.second import SecondReader, readings
@@ -171,3 +173,14 @@ def test_an_account_out_of_budget_is_noticed_and_a_reply_waits_for_it(tmp_path):
     assert inbox.feed("a.test", rv, d.agent) == 0 and not d.agent.started("a.test") and not d.alerts
     down[0] = False
     assert llm.awake() and inbox.feed("a.test", rv, d.agent) == 1 and d.stopped == ["a.test"]
+
+
+def test_broken_json_is_asked_for_once_more():
+    from sprinto_leads.llm import LLM, parse_json
+    llm, answers = LLM("openrouter"), ['{"a": 1 "b"}', '{"a": 2}']
+    llm._ask = lambda *a: parse_json(answers.pop(0))
+    assert llm.json("x", "y") == {"a": 2}
+    answers[:] = ['{"a": 1 "b"}'] * 3
+    with pytest.raises(ValueError):
+        llm.json("x", "y")
+    assert len(answers) == 1                  # two tries, not more
