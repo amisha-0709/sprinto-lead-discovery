@@ -197,7 +197,7 @@ WRITE_GOALS = {
     "counter": "None of the earlier times worked. Offer the new times below.",
     "retry": "The time they picked was taken before it could be booked. Say so in a few honest words and offer the times below.",
     "answer": "Answer their questions from the facts below, then offer the times below for a call.",
-    "answer_only": "They are wary. Answer their question plainly and truthfully from the facts below. No times, no pitch, no pressure; say they can tell you to stop.",
+    "answer_only": "They are wary. Answer only what they asked in their latest reply, plainly and truthfully, from the facts below. Leave out facts they did not ask for, and never say they asked something they did not. No times, no pitch, no pressure; say they can tell you to stop.",
     "later": "They asked to talk later. Acknowledge that warmly, say you will check back around {follow_up}, and do NOT offer times or push.",
     "checkin": "They asked you to check back around now. Remind them lightly of the earlier thread and offer the times below.",
     "nudge": "They have not replied. Write a short, friendly nudge (2-3 sentences) that re-offers the times below. No guilt, no pressure.",

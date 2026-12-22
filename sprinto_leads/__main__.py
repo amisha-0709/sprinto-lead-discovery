@@ -30,6 +30,7 @@ def main():
     e = sub.add_parser("evals", help="run the eval cases against the real model (nothing is sent)")
     e.add_argument("--code", action="store_true", help="only the cases that need no model")
     e.add_argument("--failed", action="store_true", help="only last time's failures, on fresh wording")
+    e.add_argument("--fresh", action="store_true", help="everything, on the second wording of each case")
     e.add_argument("--out", default=os.environ.get("LEADS_DATA_DIR", str(ROOT / "data")))
     a = ap.parse_args()
     if a.llm:
@@ -42,7 +43,7 @@ def main():
         path = Path(a.out) / "evals.json"
         old = json.loads(path.read_text()) if path.exists() else None
         from .llm import LLM
-        rep = evals.run(None if a.code else LLM(), "code" if a.code else "failed" if a.failed else "", old)
+        rep = evals.run(None if a.code else LLM(), "code" if a.code else "failed" if a.failed else "fresh" if a.fresh else "", old)
         if not a.code:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(rep, indent=1))

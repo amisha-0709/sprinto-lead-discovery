@@ -514,7 +514,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                     finally:
                         live_cache.pop("at", None)      # the click shows at once
                 if self.path == "/api/evals/run":
-                    run_evals("failed" if body.get("only") == "failed" else "")
+                    run_evals(body.get("only") if body.get("only") in ("failed", "fresh") else "")
                     return self._json(202, {"running": True})
                 if self.path == "/api/sent":
                     reviewer.mark_sent(body.get("lead_id", ""), body.get("to") or "")

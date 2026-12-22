@@ -296,6 +296,7 @@ the expected behaviour, an assertion and a severity: one failed Critical case me
 python -m sprinto_leads evals            # everything, on the real model
 python -m sprinto_leads evals --code     # only the tool cases, no model needed
 python -m sprinto_leads evals --failed   # only last time's failures, on fresh wording
+python -m sprinto_leads evals --fresh    # everything, on the second wording of each case
 ```
 
 `POST /api/evals/run` does the same on the server and `GET /api/evals` returns the last report. Evals use in-memory

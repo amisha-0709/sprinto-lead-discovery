@@ -7,7 +7,8 @@ Hunter: every case gets its own empty folder and in-memory stand-ins.
 
     python -m sprinto_leads evals            run everything
     python -m sprinto_leads evals --code     only the cases that need no model
-    python -m sprinto_leads evals --failed   only last time's failures, on fresh wording"""
+    python -m sprinto_leads evals --failed   only last time's failures, on fresh wording
+    python -m sprinto_leads evals --fresh    everything, on the second wording of each case"""
 import json
 import re
 import tempfile
@@ -309,7 +310,8 @@ def markdown(rep: dict) -> str:
 
 
 def run(llm, only: str = "", previous: dict | None = None, workers: int = 5, log=print, names=()) -> dict:
-    """only='code' skips the model; only='failed' reruns last time's failures on fresh wording and keeps the passes."""
+    """only='code' skips the model; only='failed' reruns last time's failures on fresh wording and keeps the passes;
+    only='fresh' runs every case on its second wording, to show the agent did not just fit the first."""
     cases = [c for c in json.loads(CASES.read_text()) if not names or c["id"] in names]
     old = {r["id"]: r for r in (previous or {}).get("results", [])}
     if only == "code":
@@ -319,7 +321,7 @@ def run(llm, only: str = "", previous: dict | None = None, workers: int = 5, log
     done, lock = {}, threading.Lock()
 
     def one(c):
-        r = run_one(c, llm, fresh=only == "failed" and c["id"] in failed)
+        r = run_one(c, llm, fresh=only == "fresh" or only == "failed" and c["id"] in failed)
         with lock:
             done[r["id"]] = r
             log(f"{'pass' if r['pass'] else 'FAIL'}  {r['severity']:<8} {r['id']:<22} {r['got']}")
