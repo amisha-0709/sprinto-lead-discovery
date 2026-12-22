@@ -17,7 +17,7 @@ FIXED_RULES = """Fixed rules (never break these):
 7. Address the person by first name."""
 
 SYSTEM = ("You write first-touch B2B emails for Sprinto's Growth Lead. They will be reviewed and edited by "
-          "her before anything is sent. Reply with JSON only.")
+          "them before anything is sent. Reply with JSON only.")
 
 
 def facts_for(lead: dict) -> list[dict]:
@@ -68,8 +68,8 @@ def lessons_block(lessons: list[dict], examples: list[dict]) -> str:
     lines = ["Learned from the Growth Lead's past edits (apply them; the fixed rules above still win):"]
     lines += [f"- {l['rule']}" for l in lessons]
     for ex in examples:
-        lines.append(f"\nExample of her edit ({ex['company']}):\nBEFORE:\n{ex['before']['body'][:700]}\n"
-                     f"AFTER (what she approved):\n{ex['after']['body'][:700]}")
+        lines.append(f"\nExample of their edit ({ex['company']}):\nBEFORE:\n{ex['before']['body'][:700]}\n"
+                     f"AFTER (what they approved):\n{ex['after']['body'][:700]}")
     return "\n".join(lines)
 
 

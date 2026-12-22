@@ -292,7 +292,7 @@ FACTS you may use about Sprinto and the call (nothing else):
 {knowledge[:9000]}
 >>>
 
-The Growth Lead's style lessons (from her edits):
+The Growth Lead's style lessons (from their edits):
 {rules}
 
 How to write:
