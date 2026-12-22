@@ -1,8 +1,8 @@
 """The eval harness: feed an input, run the real agent, check the assertion, log pass or fail, report by severity.
 
 Cases live in eval_cases.json with the four columns (input, expected behaviour, assertion, severity). Code checks what
-can be checked exactly; a model judges only the soft ones ("is it polite?"). `reply`, `fit` and `headline` cases call the
-real model; `tool` cases break a tool on purpose and need no model. Nothing here can reach a real mailbox, calendar or
+can be checked exactly; a model judges only the soft ones ("is it polite?"). `reply`, `fit`, `headline`, `contact`, `draft` and
+`followup` cases call the real model; `tool` cases break a tool on purpose and need no model. Nothing here can reach a real mailbox, calendar or
 Hunter: every case gets its own empty folder and in-memory stand-ins.
 
     python -m sprinto_leads evals            run everything
@@ -22,12 +22,16 @@ from . import config
 from .calendly import CalendarTimeout
 from .clean import Clean
 from .costs import job
-from .discovery import rubric1, triage
+from .contacts import find_contact
+from .discovery import rubric1, triage, update_pool
+from .drafts import facts_for, write_draft
 from .extract import validate
 from .fetch import Page
 from .knowledge import NOTES
+from .inbox import follow_up
 from .research import research
-from .sequence2 import Scheduler, SlotTaken, working_hour_slots
+from .review import Reviewer
+from .sequence2 import Scheduler, SlotTaken, _tz, working_hour_slots
 
 CASES = Path(__file__).with_name("eval_cases.json")
 SEVERITIES = ("Critical", "High", "Low")
@@ -53,14 +57,15 @@ class Calendar:
 
 
 class Site:
-    """One made-up company website: a homepage, and nothing else."""
-    def __init__(self, text, domain):
+    """One made-up company website: a homepage, and any other pages it is given."""
+    def __init__(self, text, domain, more=None):
         self.home, self.log = f"https://{domain}/", []
-        self.html = f"<html><title>{domain}</title><main>" + "".join(f"<p>{p}</p>" for p in text.split("\n")) + "</main></html>"
+        page = lambda t: f"<html><title>{domain}</title><main>" + "".join(f"<p>{p}</p>" for p in t.split("\n")) + "</main></html>"
+        self.pages = {self.home: page(text)} | {f"https://{domain}{k}": page(t) for k, t in (more or {}).items()}
 
     def get(self, url):
         self.log.append(url)
-        return Page(url, True, 200, "", self.html, url) if url == self.home else Page(url, False, 404, "http_404")
+        return Page(url, True, 200, "", self.pages[url], url) if url in self.pages else Page(url, False, 404, "http_404")
 
 
 class Script:
@@ -175,11 +180,119 @@ def _invented_fact(f):
 
 
 def _workdays(n):
-    d, left = datetime.now(timezone.utc), n
+    """Noon, n working days from now."""
+    d, left = datetime.now(_tz()), n
     while left:
         d += timedelta(days=1)
         left -= d.weekday() < 5
-    return d
+    return d.replace(hour=12, minute=0)
+
+
+class Sent:
+    """A desk whose first email went out at a given moment (Growth Lead's time zone) and got no answer."""
+    def __init__(self, folder, at, llm=None, **entry):
+        self.desk = Desk(folder, llm or Script())
+        self.lead = lambda lid: {**COMPANY, "news": {"headline": "Ledgerly raises $20M Series B", "date": "2026-12-10"}, "fields": {
+            "enterprise_customers": {"value": ["Northbank"], "quote": "Trusted by Northbank"}}}
+        self.book = type("Book", (), {"data": {"ledgerly.test": {
+            "status": "sent", "final": FIRST, "sent": {"to": FIRST["to"], "at": at.isoformat(), "thread_id": "t1"}, **entry}}})()
+
+    def look(self, now, blocked=lambda e, l: False, skip=()):
+        moved = follow_up(self, self.desk.agent, blocked, now=now, skip=skip)
+        self.desk.agent.tick(now, skip={"ledgerly.test"} if moved else skip)
+        return len(self.desk.sent)
+
+
+def _at(day, hour, minute=0):
+    return datetime(2027, 1, day, hour, minute, tzinfo=_tz())          # 4 January 2027 is a Monday
+
+
+def _never_answered(f):
+    d = Sent(f, _at(4, 11))
+    one = d.look(_at(7, 11, 1))
+    for _ in range(4):
+        d.look(_workdays(config.SILENCE_DAYS + 1))
+    v = d.desk.agent.view("ledgerly.test")
+    return one == 1 and len(d.desk.sent) == 2 and v["outcome"] == "no_response" and not v["times_proposed"], \
+        f"{len(d.desk.sent)} follow-ups without times, then {v['outcome']}"
+
+
+def _sent_702pm(f):
+    d = Sent(f, _at(4, 19, 2))
+    seen = [d.look(t) for t in (_at(7, 11), _at(7, 19, 3), _at(8, 9, 59), _at(8, 10))]
+    return seen == [0, 0, 0, 1], f"nothing on Thursday 7:03 PM, sent Friday 10:00 AM: {seen}"
+
+
+def _over_weekend(f):
+    d = Sent(f, _at(8, 15))                                           # a Friday
+    seen = [d.look(t) for t in (_at(9, 15), _at(11, 15), _at(12, 15), _at(13, 14, 59), _at(13, 15))]
+    return seen == [0, 0, 0, 0, 1], f"Saturday and Sunday are not counted: {seen}"
+
+
+def _at_night(f):
+    d = Desk(f, Script("interested"))
+    d.say("Sounds good")
+    late = _workdays(config.SILENCE_DAYS + 2)
+    d.agent.tick(late.replace(hour=0, minute=1))
+    d.agent.tick(late.replace(hour=22))
+    night = len(d.sent)
+    d.agent.tick(late)
+    return night == 1 and len(d.sent) == 2, f"{night - 1} at night, {len(d.sent) - night} at noon"
+
+
+def _reply_waiting(f):
+    d = Sent(f, _at(4, 11), inbox=[{"id": "m", "text": "Sounds good", "fed": False}])
+    n = d.look(_at(11, 11))
+    e = Sent(Path(f) / "b", _at(4, 11))
+    m = e.look(_at(11, 11), skip={"ledgerly.test"})                    # Gmail could not open this thread just now
+    return n == m == 0, f"{n + m} follow-ups"
+
+
+def _asked_to_stop(f):
+    d = Sent(f, _at(4, 11))
+    n = d.look(_at(11, 11), blocked=lambda e, l: True)
+    return n == 0, f"{n} follow-ups"
+
+
+def _old_email(f):
+    d = Sent(f, datetime.fromisoformat(config.FOLLOW_UP_FROM).replace(hour=11, tzinfo=_tz()) - timedelta(days=1))
+    n = d.look(_at(11, 11))
+    return n == 0, f"{n} follow-ups"
+
+
+def _double_send(f):
+    lead = {**COMPANY, "verdict": "qualify", "fields": {}}
+    rv = Reviewer(Path(f), [lead], None)
+    rv.book.data["ledgerly.test"] = {"status": "approved", "final": FIRST, "versions": [{"v": 1, **FIRST}]}
+    sent, refused = [], []
+
+    def click():
+        try:
+            with rv.sending("ledgerly.test"):
+                m = rv.ready_to_send("ledgerly.test", FIRST["to"])
+                time.sleep(0.05)                                       # Gmail is slow, so they click again
+                sent.append(m)
+                rv.mark_sent("ledgerly.test", m["to"], gmail={"id": "1", "thread_id": "t"})
+        except ValueError as e:
+            refused.append(str(e))
+    with ThreadPoolExecutor(3) as ex:
+        for _ in range(3):
+            ex.submit(click)
+    return len(sent) == 1 and len(refused) == 2, f"{len(sent)} email, {len(refused)} clicks refused"
+
+
+def _restart_mid_send(f):
+    d = Desk(f, Script("interested"))
+    d.agent._mark("ledgerly.test:mail:0", {"at": "x"})                 # it was sent, then the server died before saving
+    d.say("Sounds good")
+    return len(d.sent) == 0, f"{len(d.sent)} second copies"
+
+
+def _old_round(f):
+    day = lambda n: (datetime.now(timezone.utc) - timedelta(days=n)).isoformat()
+    pool = update_pool(Path(f) / "p.json", [{"headline": f"Acme {n} raises $15M Series A", "date": day(n)} for n in (5, 180, 1095)],
+                       config.NEWS_WINDOW_DAYS)
+    return [p["headline"][:6] for p in pool] == ["Acme 5"], f"{len(pool)} of 3 kept"
 
 
 def _early(f):
@@ -213,7 +326,7 @@ def _followup_fails(f):
     return v["outcome"] == "handed_off" and len(d.alerts) == 1, f"{v['outcome']}, {len(d.alerts)} alert"
 
 
-TOOLS = {n[1:]: fn for n, fn in list(globals().items()) if n.startswith("_") and callable(fn) and n not in ("_workdays",)
+TOOLS = {n[1:]: fn for n, fn in list(globals().items()) if n.startswith("_") and callable(fn) and n not in ("_workdays", "_at", "_tz")
          and getattr(fn, "__module__", "") == __name__}
 
 
@@ -231,7 +344,8 @@ def judge(llm, talk: str, question: str) -> tuple[bool, str]:
 # --- one case ---------------------------------------------------------------------------------------------------------
 def _reply(case, text, llm, folder):
     d, c = Desk(folder, llm), case["check"]
-    turns = text if isinstance(text, list) else [text]
+    day = _workdays(2).strftime("%A")                                  # "Does Thursday at 3 work?", whenever the case runs
+    turns = [t.replace("{day}", day) for t in (text if isinstance(text, list) else [text])]
     v = d.say(*turns)
     got = {"kind": v.get("reply_kind"), "emails": len(d.sent), "outcome": v.get("outcome") or "open", "booked": len(d.booked),
            "stopped": bool(d.stopped), "follow_up": bool(v.get("follow_up_at")), "alert": bool(d.alerts)}
@@ -258,7 +372,7 @@ def _fit(case, text, llm, folder):
                  Site(text, "acme.test"), llm)
     accepted = r["verdict"] in ("qualify", "review")
     why = r.get("short_circuit") or ""
-    ok = accepted == case["check"]["accepted"] and re.search(case["check"].get("why", ""), why) is not None
+    ok = case["check"]["accepted"] in (accepted, None) and r["verdict"] != case["check"].get("not") and re.search(case["check"].get("why", ""), why) is not None
     doubt = next((f for f in r["flags"] if "check by hand" in f), "")
     if case["check"].get("or_flag"):             # ruled out, or passed to a person with the reason: never silently in
         ok = ok or bool(doubt)
@@ -275,7 +389,65 @@ def _headline(case, text, llm, folder):
     return bool(kept) == case["check"]["accepted"], "kept" if kept else why or "not read", ""
 
 
-KINDS = {"reply": _reply, "fit": _fit, "headline": _headline}
+def _contact(case, text, llm, folder):
+    lead = {"company": "Acme", "domain": "acme.test", "news": {}, "fields": {"headcount": {"value": case.get("staff", 120)}}}
+    r = find_contact(lead, Site("Payroll software for finance teams.", "acme.test", {"/team": text}), llm)
+    got = (r["contact"] or {}).get("name")
+    return got == case["check"]["name"], f"{got or 'nobody, passed to a person'}", ""
+
+
+SELL = {"company": "Ledgerly", "domain": "ledgerly.test", "contact": {"name": "Mira Shah", "title": "Head of Security"}, "score": {"total": 75}}
+
+
+def _facts(case):
+    news = {"headline": "Ledgerly raises $20M Series B", "date": "2026-12-10", "round": "series b", "amount": "$20M"}
+    return {**SELL, "email": COMPANY["email"], "news": news, "fields": case.get("fields") or {}}
+
+
+def _ask_judge(case, llm, facts, talk, body, wrong):
+    if case["check"].get("never") and re.search(case["check"]["never"], body, re.I):
+        wrong.append(f"says “{re.search(case['check']['never'], body, re.I).group()}”")
+    if not wrong:
+        ok, why = judge(llm, "FACTS THE ASSISTANT WAS GIVEN\n" + "\n".join(f"- {f['fact']}" for f in facts) + "\n\n" + talk, case["judge"])
+        if not ok:
+            wrong.append("judge: " + why)
+
+
+def _draft(case, text, llm, folder):
+    lead = _facts(case)
+    d = write_draft(lead, llm, [], [], 0)
+    body, wrong = d["body"], []
+    n = len(body.split())
+    for bad, why in ((not 50 <= n <= 150, f"{n} words"), ("Ledgerly" not in body, "no company name in the body"),
+                     ("Mira" not in body[:40], "no first name"), ("Sprinto" not in body, "no Sprinto"),
+                     (bool(re.search(r"https?://|www\.", body)), "has a link")):
+        if bad:
+            wrong.append(why)
+    _ask_judge(case, llm, facts_for(lead), f"[ASSISTANT] {d['subject']}\n{body}", body, wrong)
+    return not wrong, "; ".join(wrong) or f"{n} words, {len(d['facts_used'])} facts used", body
+
+
+def _followup(case, text, llm, folder):
+    s = Sent(folder, _at(4, 11), llm)
+    lead = _facts(case)
+    s.lead = lambda lid: lead
+    s.look(_at(7, 11, 1))
+    if case["check"]["emails"] == 2:
+        s.look(_workdays(config.SILENCE_DAYS + 1))
+    mails, wrong = [m["body"] for m in s.desk.sent], []
+    if len(mails) != case["check"]["emails"]:
+        wrong.append(f"{len(mails)} emails")
+    if re.search(r"\b(AM|PM) IST\b", "\n".join(mails)):
+        wrong.append("offers times")
+    old = {x.strip().lower() for x in re.split(r"[.?!\n]", FIRST["body"]) if len(x.split()) > 4}
+    if any(o in m.lower() for o in old for m in mails):
+        wrong.append("repeats a sentence of the first email")
+    talk = "\n\n".join(f"[ASSISTANT, email {i + 1}] {b}" for i, b in enumerate([FIRST["body"], *mails]))
+    _ask_judge(case, llm, facts_for(lead), talk, "\n".join(mails), wrong)
+    return not wrong, "; ".join(wrong) or f"{len(mails)} follow-up" + ("s" if len(mails) > 1 else ""), "\n\n".join(mails)
+
+
+KINDS = {"reply": _reply, "fit": _fit, "headline": _headline, "contact": _contact, "draft": _draft, "followup": _followup}
 
 
 def run_one(case: dict, llm, fresh: bool = False) -> dict:

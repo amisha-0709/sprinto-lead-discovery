@@ -199,7 +199,7 @@ button { transition: background-color .15s, opacity .15s; min-height: 34px; } bu
 .tile .k { font-size: 14px; } .tile .s { font-size: 14px; color: var(--text-secondary); min-height: 1.4em; } .tile .up { color: var(--good-text); font-weight: 650; font-size: 15px; letter-spacing: 0; white-space: nowrap; }
 .scroll { overflow: auto; overscroll-behavior: contain; max-height: 340px; }
 .pin { position: sticky; top: 16px; align-self: start; } .pin .scroll { max-height: max(320px, calc(100vh - 400px)); }
-.log > div { display: grid; grid-template-columns: 54px 10px minmax(0, 1fr); gap: 10px; padding: 9px 4px; border-top: 1px solid var(--border); font-size: 14px; }
+.log > div { display: grid; grid-template-columns: 64px 10px minmax(0, 1fr); gap: 10px; padding: 9px 4px; border-top: 1px solid var(--border); font-size: 14px; }
 .log > div:first-child { border-top: 0; } .log time { color: var(--text-secondary); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .log i { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; background: var(--track); }
 .log .sent i { background: var(--s1); } .log .book i { background: var(--good); } .log .search i { background: var(--s2); } .log .read i { background: var(--s5); } .log .learn i { background: var(--s3); }
@@ -238,30 +238,34 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
 .side :focus-visible { outline-color: #f7c61c; } .side .gmailbox .auto { color: #fffaf0; } .side .gmailbox .ok { color: #a9d8b4; } .side .gmailbox [style*="critical"] { color: #ff9d97 !important; }
 .gmailbox .auto input { background: #75634a; } .gmailbox .auto input:checked { background: #f7c61c; } .gmailbox .auto input:checked::after { background: #2b1d08; }
 .tw, #targets .card { overflow-x: auto; } .tw table { min-width: 940px; } .targets td:first-child { min-width: 170px; } .chip { display: inline-flex; align-items: center; justify-content: center; }
+.lvh { margin-right: auto; display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; color: var(--text-secondary); } .lvh h1 { color: var(--text-primary); } #lvok::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--good); margin-right: 7px; } #lvok.off::before { background: var(--serious); }
+.rd p + .opts { margin-top: 10px; } .opts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; } .opts .pill { color: var(--text-secondary); font-weight: 400; } .opts .pill.on { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); font-weight: 600; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .two .big { font: 500 34px/1 Jost, Futura, sans-serif; } .two .sub { color: var(--text-secondary); } .two > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: end; } .two > div > .nil { grid-column: 1 / -1; }
+.two .hd { display: grid; gap: 4px; white-space: nowrap; } .two .bars { height: 62px; gap: 5px; position: relative; } .two .bars div.hot { background: var(--warning); } .two .bars::after { content: ""; position: absolute; inset: auto 0 var(--line, -9px) 0; border-top: 1px dashed var(--text-secondary); } .two .bars.nl::after { display: none; }
 /* Live: one screen for a demo. The middle card is the email until it is sent, then the conversation. */
 .tiles.t7 { grid-template-columns: 1.7fr repeat(6, minmax(0, 1fr)); margin-bottom: 12px; } .t7 .tile { padding: 12px 16px; } .t7 .v { font-size: 30px; white-space: nowrap; } .t7 .v small { font-size: 18px; color: var(--text-secondary); }
 .found { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 18px; align-items: end; } .found .k { grid-column: 1 / -1; }
 .segs { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; padding-bottom: 7px; } .segs i { height: 16px; border-radius: 5px; background: var(--track); transition: background-color .28s; }
 .segs .out { background: color-mix(in srgb, var(--s1) 45%, var(--track)); } .segs .fit { background: var(--s1); }
-.lv { display: grid; gap: 12px; grid-template-columns: 262px minmax(0, 1fr) 300px; } .lv .ph2 { margin-bottom: 6px; }
-.lvb { grid-column: 1 / 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .lvr { grid-column: 3; grid-row: 1 / 3; display: grid; gap: 12px; align-content: start; }
+.lv { display: grid; gap: 12px; grid-template-columns: 280px minmax(0, 1fr) 316px; } .lv .ph2 { margin-bottom: 6px; }
+.lvb { grid-column: 1 / 3; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; } .lvr { grid-column: 3; grid-row: 1 / 3; display: grid; gap: 12px; align-content: start; }
 .pick { display: block; width: 100%; text-align: left; border: 0; border-radius: 16px; padding: 12px; margin-bottom: 6px; background: none; }
 .pick[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--text-primary); } .pick:focus-visible { outline-offset: -4px; }
 .pick .a { display: flex; align-items: baseline; gap: 8px; } .pick .a b { font-size: 16px; font-weight: 600; margin-right: auto; overflow-wrap: anywhere; } .pick .a span { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.pick .w { display: block; color: var(--text-secondary); margin: 2px 0 8px; }
+.pick .w { display: block; color: var(--text-secondary); margin: 2px 0; } .pick .st { margin-top: 5px; }
 .st { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; white-space: nowrap; } .st i { width: 9px; height: 9px; border-radius: 50%; background: var(--text-faint); }
 .st.go i { background: var(--warning); } .st.on i { background: var(--s6); } .st.ok i { background: var(--good); } .st.you i { background: var(--warning); border-radius: 2px; }
 .lvm { display: flex; flex-direction: column; min-height: 460px; } .lvm .ph2 h2 { font-size: 22px; }
 .meta { color: var(--text-secondary); display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; } .meta .lk { display: flex; gap: 14px; flex-wrap: wrap; }
 .linkish { border: 0; background: none; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; } .linkish:hover { background: none; }
 .lvf { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px 10px; align-items: center; } .lvf label { color: var(--text-secondary); }
-.lvm.editor textarea { flex: 1; margin-top: 10px; min-height: 230px; resize: none; } .lvm .actions { justify-content: flex-end; } .lvm .actions .er { margin: 0 auto 0 0; }
+.lvm.editor textarea { flex: 1; margin-top: 10px; min-height: 230px; resize: none; } .lvm .actions { justify-content: flex-end; } .lvm .actions .er { margin: 0 auto 0 0; } .lvm .hint { color: var(--text-secondary); align-self: center; margin-right: auto; } .lvm .er:empty { display: none; } @media (max-width: 1400px) { .lvm .hint { display: none; } } .pick .w.c { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .call .d { flex: none; } .er:not(:empty) + .hint { display: none; } .pick .n { color: var(--text-secondary); }
 .lvm .chat { flex: 1; min-height: 0; display: flex; } .lvm .convo { flex: 1; margin: 0; max-height: 60vh; }
 .dis { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: end; } .dis .big { font: 500 40px/1 Jost, Futura, sans-serif; } .bars { display: flex; gap: 8px; align-items: flex-end; height: 74px; }
 .bars div { flex: 1; min-height: 3px; background: var(--track); border-radius: 7px 7px 3px 3px; } .bars div:last-child { background: var(--s1); }
-@media (min-width: 1181px) { .lv { height: calc(100vh - 208px); min-height: 590px; grid-template-rows: minmax(0, 1fr) 158px; } .lvm, .lvr, .lvb { min-height: 0; } .lvr { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+@media (min-width: 1181px) { .lv { height: calc(100vh - 208px); min-height: 630px; grid-template-rows: minmax(0, 1fr) 158px; } .lvm, .lvr, .lvb { min-height: 0; } .lvr { grid-template-rows: auto minmax(150px, 1fr); align-content: stretch; }
   .lvl, .lvr > :last-child, .lvb > .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; } .lv .panel > .scroll { max-height: none; flex: 1; min-height: 0; } .lvm .convo { max-height: none; min-height: 0; } .lvm.editor textarea { min-height: 90px; }
-  .lvr > .rd { overflow: auto; max-height: 300px; } main:has([data-page="live"]:not([hidden])) { padding-bottom: 20px; } }
+  .lvr > .rd { overflow: auto; max-height: 420px; } main:has([data-page="live"]:not([hidden])) { padding-bottom: 20px; } }
 @media (max-width: 1180px) { .lv { grid-template-columns: minmax(0, 1fr); } .lvr, .lvb { grid-column: 1; grid-row: auto; } .tiles.t7 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .t7 .found { grid-column: 1 / -1; } }
 @media (max-width: 700px) { .lvb { grid-template-columns: minmax(0, 1fr); } .tiles.t7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 [hidden] { display: none !important; }
@@ -294,7 +298,7 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
   <div id="banner"></div>
 
   <section class="page" data-page="live" hidden>
-    <div class="ph"><h1>Live</h1><button class="btn-primary btn-lg" data-find>Find new companies</button></div>
+    <div class="ph"><div class="lvh"><h1>Live</h1><span class="pill" id="lvok"></span><span id="lvfrom"></span></div><button class="btn-primary btn-lg" data-find>Find new companies</button></div>
     <div class="tiles t7" id="lvtiles"></div>
     <div class="lv">
       <div class="panel lvl"><div class="ph2"><h2>Companies that fit</h2></div><div class="scroll" id="lvlist"></div></div>
@@ -352,7 +356,7 @@ button, .btn, .actions a.btn-primary { border-radius: 999px; } .thr, .side a.nav
   </section>
 
   <section class="page" data-page="evals" hidden>
-    <div class="ph"><h1>Evals</h1><button id="evfresh">Run on new wording</button><button class="btn-go btn-lg" id="evrun">Run evals</button></div>
+    <div class="ph"><h1>Evals</h1><button id="evtodo" hidden></button><button id="evfresh">Run on new wording</button><button class="btn-go btn-lg" id="evrun">Run evals</button></div>
     <div id="evals"></div>
   </section>
 
@@ -485,7 +489,7 @@ function put(el, html) { if (WAS.get(el) === html) return false; WAS.set(el, htm
 const each = (sel, html) => document.querySelectorAll(sel).forEach((el) => put(el, html));
 const srcLinks = (l) => `<div class="lk">${(l || []).slice(0, 2).map((x) => link(x.url, x.label)).join("")}</div>`;
 const TALKS = { waiting: ["Waiting", ""], answering: ["Answering", "good"], answered: ["Answered", "good"], booked: ["Call booked", "good"], you: ["Needs you", "warn"],
-  stopped: ["Asked to stop", ""], closed: ["Closed", ""], bounced: ["Bounced", "bad"] };
+  stopped: ["Asked to stop", ""], closed: ["Closed", ""], bounced: ["Bounced", "bad"], quiet: ["No reply", ""] };
 const tpill = (t) => `<span class="pill ${TALKS[t.status][1]}">${TALKS[t.status][0]}</span>`;
 const usd = (x) => x == null ? "—" : x === 0 ? "$0" : x < .0005 ? "<$0.001" : "$" + x.toFixed(x < .01 ? 3 : 2);
 const tile = ([k, val, sub, good]) => `<div class="tile"><div class="k">${k}</div><div class="v">${val}${sub && good ? ` <span class="up">${sub}</span>` : ""}</div>${sub && !good ? `<div class="s">${sub}</div>` : ""}</div>`;
@@ -520,7 +524,7 @@ function companyRow(l) {
     <span class="sc" aria-label="Score ${l.score?.total}">${l.score?.total ?? ""}</span><button class="btn-soft" data-open="${esc(l.domain)}" aria-label="Review email to ${esc(l.company)}">Review email</button></div>`;
 }
 const hm = (at) => { const d = new Date(at), o = { timeZone: TZ }, day = (x) => x.toLocaleDateString("en-GB", { ...o, day: "numeric", month: "short" });
-  return day(d) === day(new Date()) ? d.toLocaleTimeString("en-GB", { ...o, hour: "2-digit", minute: "2-digit" }) : day(d); };
+  return day(d) === day(new Date()) ? d.toLocaleTimeString("en-GB", { ...o, hour: "2-digit", minute: "2-digit", second: "2-digit" }) : day(d); };
 function renderNew() {
   const have = new Set(leads().map((l) => l.domain)), s = L.search, box = $("#newbox"), list = [...(s.companies || [])].reverse();
   if (!s.running) list.sort((x, y) => have.has(x.id) - have.has(y.id) || FIT(y.verdict) - FIT(x.verdict) || (y.score || 0) - (x.score || 0));
@@ -558,21 +562,22 @@ function renderTalks() {
 }
 const toEnd = (el) => { const y = el.querySelector(".convo"); if (y) y.scrollTop = y.scrollHeight; };
 function convoHtml(t) {
-  const wait = { waiting: "Waiting for their reply", answering: "The agent is answering…", you: "Passed to you. The agent has not answered.", stopped: "No reply sent, on purpose.", bounced: "This address does not exist." }[t.status];
+  const wait = { waiting: "Waiting for their reply", answering: "The agent is answering…", you: "Passed to you. The agent has not answered.", stopped: "No reply sent, on purpose.", quiet: "They never replied, so the agent stopped writing.", bounced: "This address does not exist." }[t.status];
+  const then = t.next && t.status === "waiting" ? new Date(t.next).toLocaleString("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", ...(t.next.length > 10 ? { hour: "numeric", minute: "2-digit", hour12: true } : {}) }).replace(/ [ap]m$/, (x) => x.toUpperCase()) : "";
   return `<div class="convo scroll" style="max-height:62vh" tabindex="0" aria-label="Conversation" aria-live="polite">${t.said.map((m) =>
-    `<div class="m ${m.who === "us" ? "us" : "them"}"><span class="who">${m.who === "us" ? "Sprinto" : esc(t.contact.name || t.to)} · ${hm(m.at)}</span>${esc(m.text)}</div>`).join("")}${wait ? `<p class="nil">${wait}</p>` : ""}</div>`;
+    `<div class="m ${m.who === "us" ? "us" : "them"}"><span class="who">${m.who === "us" ? "Sprinto" : esc(t.contact.name || t.to)} · ${hm(m.at)}</span>${esc(m.text)}</div>`).join("")}${wait ? `<p class="nil">${wait}${then ? `. If they stay silent, it follows up on ${then}.` : ""}</p>` : ""}</div>`;
 }
 function readHtml(t, named) {
   const r = t?.reading, tone = { interested: "good", confirms: "good", counter_proposes: "good", question: "good", maybe: "warn", needs_human: "warn", unclear: "warn" };
-  return `<div class="ph2"><h2>How the agent read it</h2></div>` + (r ? `<p style="margin:0">${named ? `<b>${esc(t.company)}</b> &nbsp;` : ""}<span class="pill ${tone[r.kind] || ""}">${esc(r.label)}</span></p>${r.quote ? `<blockquote>“${esc(r.quote)}”</blockquote>` : ""}
-    <dl style="margin:0"><dt>Why</dt><dd>${esc(r.why || "—")}</dd><dt>What it did</dt><dd>${esc(r.did || "Writing an answer…")}</dd></dl>` : `<p class="nil">${!t ? "Send the email first." : t.status === "answering" ? "Reading their reply…" : t.status === "bounced" ? "The email did not arrive." : "Waiting for their reply."}</p>`);
+  return `<div class="ph2"><h2>How the agent read it</h2></div>` + (r ? `${named || !r.group ? `<p style="margin:0">${named ? `<b>${esc(t.company)}</b> &nbsp;` : ""}<span class="pill ${tone[r.kind] || ""}">${esc(r.label)}</span></p>` : ""}${r.group ? `<div class="opts" aria-label="Possible labels">${L.labels.map((x) => `<span class="pill${x === r.group ? " on" : ""}"${x === r.group ? ' aria-current="true"' : ""}>${x}</span>`).join("")}</div>` : ""}${r.quote ? `<blockquote>“${esc(r.quote)}”</blockquote>` : ""}
+    <dl style="margin:0"><dt>Why</dt><dd>${esc(r.why || "—")}</dd><dt>What it did</dt><dd>${esc(r.did || "Writing an answer…")}</dd>${r.second ? `<dt>Second AI model read it as</dt><dd>${esc(r.second)}${r.score >= L.review_at ? " <b>Check this one</b>" : ""}</dd>` : ""}</dl>` : `<p class="nil">${!t ? "Send the email first." : t.status === "answering" ? "Reading their reply…" : t.status === "bounced" ? "The email did not arrive." : "Waiting for their reply."}</p>`);
 }
 
 /* ---- the Live page: pick a company, send its email, watch the conversation ---- */
 let LV = null, LVO = [], LVK = "", LVN = 0;          // the open company, the list's order, what the middle card shows, emails sent from here
 const EDITS = {};                                  // unsent changes per company, so switching never loses them
 const LIVE = { waiting: ["on", "Waiting for reply"], answering: ["on", "Agent is answering"], answered: ["on", "Answered"], booked: ["ok", "Call booked"], you: ["you", "Needs you"],
-  stopped: ["", "Asked to stop"], closed: ["", "Closed"], bounced: ["you", "Bounced"] };
+  stopped: ["", "Asked to stop"], closed: ["", "Closed"], bounced: ["you", "Bounced"], quiet: ["", "No reply"] };
 const liveSt = (t) => { const [c, x] = t.status === "ready" ? ["go", "Ready to send"] : LIVE[t.status]; return `<span class="st ${c}"><i></i>${esc(t.status === "answered" && t.reading?.label || x)}</span>`; };
 function liveList() {                              // ready to send first, then the conversations; a company keeps its place once shown
   const by = new Map([...L.ready, ...L.talks].map((c) => [c.id, c]));
@@ -581,7 +586,7 @@ function liveList() {                              // ready to send first, then 
 }
 function renderOne() {
   const c = L.counters, list = liveList(), found = L.search.companies || [], jobs = Object.entries(c.cost_jobs || {}).filter(([, j]) => j.calls);
-  const say = { search: "searches", reply: "replies", draft: "drafts", evals: "evals", other: "other" };
+  const say = { search: "searches", reply: "replies", draft: "drafts", check: "second readings", evals: "evals", other: "other" };
   const tip = jobs.map(([k, j]) => `${up(say[k] || k)}: ${usd(j.usd)}, ${j.calls} AI calls`).join(" · ");
   put($("#lvtiles"), `<div class="tile found"><div class="k">Companies found</div><div class="v">${found.length} <small>of ${c.target}</small></div><div class="segs" aria-hidden="true">${Array.from({ length: c.target }, (_, i) => `<i class="${found[i] ? FIT(found[i].verdict) ? "fit" : "out" : ""}"></i>`).join("")}</div></div>` +
     [["Fit", c.fit], ["Emails sent", c.sent], ["Replies", c.replies], ["Reply time", c.reply_seconds == null ? "—" : c.reply_seconds < 120 ? `${c.reply_seconds} s` : `${Math.round(c.reply_seconds / 60)} min`], ["Calls booked", c.meetings]].map(tile).join("") +
@@ -589,23 +594,28 @@ function renderOne() {
   if (!list.some((x) => x.id === LV)) LV = (list.find((x) => x.status === "ready") || list[0])?.id ?? null;
   const t = list.find((x) => x.id === LV);
   const keep = document.activeElement?.dataset?.lv;       // redrawing the list must not drop the keyboard's place
-  if (put($("#lvlist"), list.map((x) => `<button class="pick" data-lv="${esc(x.id)}" aria-pressed="${x.id === LV}"><span class="a"><b>${esc(x.company)}</b><span>${x.score ?? ""}</span></span><span class="w">${esc(up(x.why))}</span>${liveSt(x)}</button>`).join("") || '<p class="nil">No company is ready to email yet.</p>') && keep)
+  if (put($("#lvlist"), list.map((x) => `<button class="pick" data-lv="${esc(x.id)}" aria-pressed="${x.id === LV}"><span class="a"><b>${esc(x.company)}</b><span>${x.score ?? ""}</span></span><span class="w">${esc([x.about, x.about ? x.why.split(", ")[0] : up(x.why)].filter(Boolean).join(", "))}</span><span class="w c">${esc([x.contact.name, x.contact.title].filter(Boolean).join(", "))}</span>${liveSt(x)}${x.emails ? `<span class="n"> · ${x.emails} email${x.emails > 1 ? "s" : ""}</span>` : ""}</button>`).join("") || '<p class="nil">No company is ready to email yet.</p>') && keep)
     [...document.querySelectorAll("[data-lv]")].find((b) => b.dataset.lv === keep)?.focus();
   put($("#lvread"), readHtml(t && t.status !== "ready" ? t : null));
   renderMid(t);
-  const v = L.disagreement.slice(-8), last = v.at(-1);
-  put($("#lvdis"), `<div class="ph2"><h2>Disagreement score</h2></div>` + (last ? `<div class="dis"><div><div class="big">${last.value}%</div><div class="sub">of the last draft changed</div></div><div class="bars">${v.map((x) => `<div style="height:${x.value}%" data-tip="${esc(x.company)}: ${x.value}% changed"></div>`).join("")}</div></div>` : '<p class="nil">Shows after your first review.</p>'));
+  const from = S.sender?.email && !GM() ? S.sender.email : GM()?.email;
+  put($("#lvfrom"), from ? `Sending as <b>${esc(from)}</b>${L.demo_recipient ? `, all emails go to <b>${esc(L.demo_recipient)}</b>` : ""}` : "");
+  const v = L.disagreement.slice(-8), last = v.at(-1), r = L.readings, m = r.length ? r.reduce((q, x) => q + x.value, 0) / r.length : 0;
+  put($("#lvdis"), `<div class="ph2"><h2>Disagreement score</h2></div><div class="two"><div>` + (last ? `<div class="hd"><span class="big">${last.value}%</span><span class="sub">of the draft edited</span></div>
+      <div class="bars nl">${v.map((x) => `<div style="height:${x.value}%" data-tip="${esc(x.company)}: you changed ${x.value}% of the draft"></div>`).join("")}</div>` : '<p class="nil">Your edits show here after your first review.</p>') + "</div><div>" +
+    (r.length ? `<div class="hd"><span class="big">${m.toFixed(2)}</span><span class="sub">second AI, ${r.length} repl${r.length > 1 ? "ies" : "y"}</span></div>
+      <div class="bars" style="--line:${L.review_at * 100}%">${r.map((x) => `<div class="${x.value >= L.review_at ? "hot" : ""}" style="height:${x.value * 100}%" data-tip="${esc(x.company)}: the agent read “${esc(x.agent)}”, the second model “${esc(x.second)}”. Score ${x.value.toFixed(2)}${x.value >= L.review_at ? ": check this one" : ""}"></div>`).join("")}</div>` : '<p class="nil">A second AI model checks how each reply was read. 0 is the same, 1 is opposite.</p>') + "</div></div>");
 }
 function renderMid(t) {
   const box = $("#lvmain"); if (!t) { LVK = ""; box.classList.remove("editor"); put(box, '<p class="nil">Nothing to send yet.</p>'); return; }
-  const top = `<div class="ph2"><h2>${esc(t.company)}</h2>${t.status === "ready" ? "" : liveSt(t)}</div><div class="meta"><span>${esc([t.contact.name, t.contact.title].filter(Boolean).join(", "))}</span><span class="pill">Demo only</span>${srcLinks(t.sources)}<button class="linkish" data-why="${esc(t.id)}">Score details</button></div>`;
+  const top = `<div class="ph2"><h2>${esc(t.company)}</h2>${t.status === "ready" ? "" : liveSt(t)}</div><div class="meta"><span>${esc([t.contact.name, t.contact.title].filter(Boolean).join(", "))}</span>${t.email ? `<span>${esc(t.email)}</span>` : ""}<span class="pill">Demo only</span>${srcLinks(t.sources)}<button class="linkish" data-why="${esc(t.id)}">Score details</button></div>`;
   if (t.status !== "ready") { LVK = ""; box.classList.remove("editor"); if (put(box, `${top}<div class="chat">${convoHtml(t).replace(' style="max-height:62vh"', "")}</div>`)) toEnd(box); return; }
   const can = !L.read_only && L.gmail?.connected, x = EDITS[t.id] || { to: L.demo_recipient || t.to || "", subject: t.draft.subject, body: t.draft.body, v: t.draft.v };
   const key = [t.id, x.v, can, L.demo_recipient].join("|");
   if (key === LVK || (LVK.startsWith(t.id + "|") && box.contains(document.activeElement))) return;     // never redraw under someone typing
   LVK = key; WAS.delete(box); box.classList.add("editor");
   box.innerHTML = `${top}<div class="lvf"><label for="lvto">To</label><input id="lvto" type="email" list="mine" autocomplete="off" spellcheck="false" ${L.demo_recipient ? "readonly" : ""}><label for="lvsubj">Subject</label><input id="lvsubj"></div>
-    <textarea id="lvbody" aria-label="Email"></textarea><div class="actions"><p class="er" id="lver" role="alert"></p><button class="btn-go btn-lg" id="lvsend" ${can ? "" : "disabled"}>${can ? "Approve &amp; send" : "Connect Gmail to send"}</button></div>`;
+    <textarea id="lvbody" aria-label="Email"></textarea><div class="actions"><p class="er" id="lver" role="alert"></p><span class="hint">Nothing sends until you click</span><button class="btn-go btn-lg" id="lvsend" ${can ? "" : "disabled"}>${can ? "Approve &amp; send" : "Connect Gmail to send"}</button></div>`;
   $("#lvto").value = x.to; $("#lvsubj").value = x.subject; $("#lvbody").value = x.body;
   let armed = false; const btn = $("#lvsend"), err = (m, el) => { $("#lver").textContent = m; el?.focus(); };
   const now = () => ({ to: $("#lvto").value, subject: $("#lvsubj").value, body: $("#lvbody").value, v: x.v });
@@ -627,6 +637,7 @@ function renderMid(t) {
     } catch (e) { if (btn.isConnected) { btn.disabled = false; armed = false; btn.textContent = "Approve & send"; err(up(e.message)); } else flash(up(e.message)); }
   };
 }
+function liveOk(ok) { const p = $("#lvok"), x = ok ? "Updates by itself" : "Reconnecting…"; p.classList.toggle("off", !ok); if (p.textContent !== x) p.textContent = x; }
 async function poll() {
   clearTimeout(PT);
   try {
@@ -636,8 +647,8 @@ async function poll() {
       const k = JSON.stringify([L.talks.map((t) => [t.id, t.status, t.said.length]), L.ready.map((c) => [c.id, c.draft.v]), L.autopilot, L.learning, L.disagreement.length, L.gmail]);
       if (KEY && k !== KEY) refresh(); KEY = k;
     } else if (r.status !== 204) throw new TypeError("server");
-    if (FAILS > 2) flash("Connected again"); FAILS = 0;
-  } catch (e) { if (++FAILS === 3) flash("Connection lost. Trying again…"); if (!(e instanceof TypeError || e?.name === "TimeoutError")) console.error(e); }
+    if (FAILS > 2) flash("Connected again"); FAILS = 0; liveOk(true);
+  } catch (e) { liveOk(false); if (++FAILS === 3) flash("Connection lost. Trying again…"); if (!(e instanceof TypeError || e?.name === "TimeoutError")) console.error(e); }
   const quick = L && (L.search.running || L.talks.some((t) => ["answering", "waiting"].includes(t.status)));
   PT = setTimeout(poll, document.hidden ? 6000 : quick ? 1200 : 2500);
 }
@@ -662,7 +673,7 @@ async function loadEvals() {
   drawEvals(); if (EV?.running) EVT = setTimeout(loadEvals, 2000);
 }
 function drawEvals() {
-  $("#evrun").disabled = $("#evfresh").disabled = !!EV?.running; $("#evrun").textContent = EV?.running ? "Running…" : "Run evals";
+  $("#evrun").disabled = $("#evfresh").disabled = $("#evtodo").disabled = !!EV?.running; $("#evtodo").hidden = !EV?.total || !EV.todo; $("#evtodo").textContent = `Run ${EV?.todo} new or failed`; $("#evrun").textContent = EV?.running ? "Running…" : "Run evals";
   if (!EV?.results) { put($("#evals"), '<div class="panel"><p class="nil">No results yet. Press Run evals.</p></div>'); return; }
   const meaning = { Critical: "one failure stops the release", High: "counts against the score", Low: "logged only" };
   const rows = EV.results.filter((r) => EVF === "All" || (EVF === "Failed" ? !r.pass : r.severity === EVF)), sev = { Critical: "ink", High: "warn", Low: "" };
@@ -1064,7 +1075,7 @@ document.addEventListener("keydown", (e) => {
 });
 $("#close").onclick = () => { if (DIRTY && !confirm("Discard your unsaved edits?")) return; DIRTY = false; closeDrawer(); };
 document.querySelectorAll("[data-find]").forEach((f) => { f.onclick = async () => { f.disabled = true; try { await api("/api/live/search", {}); } catch (e) { flash(up(e.message)); } poll(); if (L && !L.search.running) f.disabled = false; }; });
-$("#evrun").onclick = () => startEvals(""); $("#evfresh").onclick = () => startEvals("fresh");
+$("#evrun").onclick = () => startEvals(""); $("#evtodo").onclick = () => startEvals("failed"); $("#evfresh").onclick = () => startEvals("fresh");
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 addEventListener("beforeunload", (e) => { if (DIRTY || Object.keys(EDITS).length) e.preventDefault(); });
 $("#q").oninput = () => S && renderRows();

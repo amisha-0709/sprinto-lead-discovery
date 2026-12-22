@@ -124,7 +124,15 @@ below), or you paste it in.
 | Not interested | a short, gracious close; CRM updated |
 | Unsubscribe / stop emailing | no reply; added to the do-not-contact list (`data/suppressed.json`) |
 | Out of office | waits for them to be back |
-| Silence | a nudge after `LEADS_SILENCE_DAYS` working days, at most `LEADS_MAX_NUDGES` (2), then closes as no response |
+| Silence after a conversation | a follow-up with one new point and fresh times after `LEADS_SILENCE_DAYS` (3) working days, at most `LEADS_MAX_NUDGES` (2), then closes as no response |
+| Silence after the first email | a follow-up with one new fact about them after 3 working days, then one last note 3 working days later, then it stops |
+
+Follow-ups go out in working hours only: an email sent Monday 7:02 PM is followed up Friday 10:00 AM, because Thursday 7:02 PM
+is after hours. Weekends do not count. First emails sent before `LEADS_FOLLOW_UP_FROM` (2026-12-23) are never chased, nor is
+anyone who wrote back, bounced, asked to stop, or whose thread Gmail could not open. With agent replies switched off, unanswered first emails are not chased.
+
+**Second reading.** After each answer has gone out, a second, stronger model reads the same reply without being told the first
+reading (`sprinto_leads/second.py`). The score is the distance between the two: 0 the same, 1 opposite; from 0.5 it is marked for a person.
 
 Replies are written in their language and in the voice of your first email, acknowledge what they said, and
 stay under ~110 words. Facts come only from the knowledge pack: `sprinto_leads/knowledge.md` (the case and
@@ -297,7 +305,7 @@ the expected behaviour, an assertion and a severity: one failed Critical case me
 ```
 python -m sprinto_leads evals            # everything, on the real model
 python -m sprinto_leads evals --code     # only the tool cases, no model needed
-python -m sprinto_leads evals --failed   # only last time's failures, on fresh wording
+python -m sprinto_leads evals --failed   # last time's failures on fresh wording, and cases never run
 python -m sprinto_leads evals --fresh    # everything, on the second wording of each case
 ```
 

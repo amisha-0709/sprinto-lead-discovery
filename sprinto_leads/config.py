@@ -141,5 +141,6 @@ def is_test_address(email: str) -> bool:
 AUTOPILOT = os.environ.get("LEADS_AUTOPILOT", "1") not in ("0", "false", "off")   # default; the dashboard switch wins
 MAX_AUTO_EMAILS = int(os.environ.get("LEADS_MAX_AUTO_EMAILS", "6"))     # per thread, then a person takes over
 MAX_NUDGES = int(os.environ.get("LEADS_MAX_NUDGES", "2"))               # follow-ups after silence, then close
+FOLLOW_UP_FROM = os.environ.get("LEADS_FOLLOW_UP_FROM", "2026-12-23")   # first emails sent before this day are never chased
 LATER_DAYS = int(os.environ.get("LEADS_LATER_DAYS", "60"))              # "check back later" with no date given
 BUFFER_MINUTES = int(os.environ.get("LEADS_BUFFER_MINUTES", "15"))       # never two calls back to back

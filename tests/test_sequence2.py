@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from sprinto_leads import config
+from sprinto_leads import config, sequence2
 from sprinto_leads.calendly import CalendarTimeout, CalendarUnavailable
 from sprinto_leads.sequence2 import Scheduler, SlotTaken, working_hour_slots
 
@@ -146,17 +146,25 @@ def test_auto_maybe_later_replies_without_times_and_follows_up_on_their_date(tmp
     assert len(mail.sent) == 1 and s.llm.writes[0]["times"] == [] and later in s.llm.writes[0]["goal"]
     assert v["pending"]["kind"] == "await_reply" and v["follow_up_at"] == later
     assert s.tick(datetime.now(timezone.utc) + timedelta(days=20)) == []          # silence doesn't count meanwhile
-    assert s.tick(datetime.now(timezone.utc) + timedelta(days=41)) == ["a6"]
+    assert s.tick(noon(41)) == ["a6"]
     v = s.view("a6")
     assert len(mail.sent) == 2 and len(v["times_proposed"]) == 3 and "check back" in s.llm.writes[-1]["goal"]
     assert not v["follow_up_at"]
 
 
+def noon(days):
+    """Noon in the Growth Lead's time zone, that many days on, moved to a weekday."""
+    t = datetime.now(sequence2._tz()).replace(hour=12, minute=0) + timedelta(days=days)
+    while t.weekday() >= 5:
+        t += timedelta(days=1)
+    return t
+
+
 def test_auto_silence_gets_two_nudges_then_closes(tmp_path):
     s, mail, _, _ = auto(tmp_path, [{"kind": "interested"}])
     s.reply("a7", "yes, send times", LEAD, SENT)
-    t = datetime.now(timezone.utc)
-    assert s.tick(t + timedelta(days=1)) == []
+    assert s.tick(noon(1)) == []
+    t = noon(0)
     for n in (1, 2):
         t += timedelta(days=7)
         assert s.tick(t) == ["a7"] and s.view("a7")["nudges"] == n and len(mail.sent) == 1 + n

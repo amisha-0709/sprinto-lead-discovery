@@ -6,8 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from statistics import median
 
-from . import inbox
+from . import config, inbox
 from .feedback import LOCK, series
+from .second import GROUP, REVIEW_AT, SCALE
 from .research import certification_doubt
 
 FITS = ("qualify", "review")
@@ -30,6 +31,16 @@ def reasons(lead: dict) -> str:
     return ", ".join(earned[:2]) or "worth a look by hand"
 
 
+def about(lead: dict) -> str:
+    """Stage, size and certificate status in a few words."""
+    rnd = str((lead.get("news") or {}).get("round") or "")
+    n = ((lead.get("fields") or {}).get("headcount") or {}).get("value")
+    gap = any(s.get("key") == "cert_gap" and s.get("points") for s in (lead.get("score") or {}).get("signals", []))
+    out = [rnd[:1].upper() + rnd[1:-1] + rnd[-1:].upper() if rnd.startswith("series ") else "",
+           f"{n:,} people" if isinstance(n, int) and n > 0 else "", "no SOC 2 found" if gap and not unsure(lead) else ""]
+    return ", ".join(x for x in out if x)
+
+
 def sources(lead: dict) -> list[dict]:
     """Where the reasons can be checked: the funding story, then the pages that gave the evidence."""
     out = []
@@ -46,7 +57,7 @@ def sources(lead: dict) -> list[dict]:
 # --- the agent's log in plain words. None = a step nobody needs to see. ---------------------------------------
 SENT_AS = {"propose": "Answered and offered times", "counter": "Offered new times", "retry": "That time was gone, so offered new ones",
            "answer": "Answered their question and offered times", "answer_only": "Answered their question", "later": "Said it will check back later",
-           "checkin": "Checked back in", "nudge": "Sent a short follow-up", "confirm": "Confirmed the call",
+           "checkin": "Checked back in", "nudge": "Sent a short follow-up", "followup": "Sent a follow-up with something new", "last": "Sent a last note", "confirm": "Confirmed the call",
            "moved": "Confirmed the new time", "reschedule": "Offered other times", "answer_booked": "Answered their question",
            "close": "Thanked them and closed politely"}
 KIND = {"interested": "Interested", "confirms": "Picked a time", "counter_proposes": "Wants another time",
@@ -90,6 +101,10 @@ def plain(msg: str) -> tuple[str, str] | None:
     m = re.match(r"check_calendar .*: (\d+) free slots", msg)
     if m:
         return f"Checked the calendar: {m[1]} free times", "step"
+    if msg.startswith("no reply in"):
+        return f"No reply for {config.SILENCE_DAYS} working days", "step"
+    if msg.startswith("still no reply"):
+        return "Still no reply, so it stopped writing", "silent"
     if msg.startswith("asked not to be emailed"):
         return "Chose not to reply. They are on the do-not-contact list", "silent"
     m = re.match(r"they asked for later: follow up on (\S+)", msg)
@@ -138,7 +153,7 @@ def reading(th: dict, busy: bool) -> dict | None:
     note = plainly(th.get("reply_note") or "")
     if kind == "slot_taken":
         kind = "confirms"
-    return {"kind": kind, "label": KIND.get(kind, kind), "quote": th.get("reply_quote") or "", "why": note,
+    return {"kind": kind, "label": KIND.get(kind, kind), "group": GROUP.get(kind), "quote": th.get("reply_quote") or "", "why": note,
             "did": ". ".join(dict.fromkeys(done)) if done else ("" if busy else "Waiting"), "at": lines[last]["at"]}
 
 
@@ -220,7 +235,8 @@ def history(run: dict, drafts: dict, records: list, lessons: list) -> list[dict]
     return [{"who": "", **e} for e in out if e["at"]]
 
 
-def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, picks: list[str]) -> dict:
+def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, picks: list[str],
+             second=lambda lid, th: [], auto: bool = False) -> dict:
     leads = {l["domain"]: l for l in run.get("leads") or [] if l.get("domain")}
     with LOCK:                                           # other threads write drafts while this reads them
         drafts = json.loads(json.dumps(reviewer.book.data))
@@ -238,13 +254,13 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
         v = (d.get("versions") or [{}])[-1]
         text = d.get("final") if d.get("status") in ("approved", "edited") and d.get("final") else v
         return {"id": lid, "company": l.get("company"), "verdict": l.get("verdict"), "score": (l.get("score") or {}).get("total"),
-                "why": reasons(l), "sources": sources(l), "contact": {"name": c.get("name"), "title": c.get("title")},
+                "why": reasons(l), "about": about(l), "sources": sources(l), "contact": {"name": c.get("name"), "title": c.get("title")},
                 "email": e.get("address"), "verified": e.get("verified") is True, "to": d.get("to") or e.get("address"),
                 "draft": {"v": v.get("v"), "subject": text.get("subject") or "", "body": text.get("body") or "",
                           "learned": bool(v.get("lessons_version"))}}
 
     cards = [{**card(l["domain"], drafts[l["domain"]]), "status": "ready"} for l in chosen]
-    log, meetings, times, replies, talks = [], [], [], 0, []
+    log, meetings, times, replies, talks, reads = [], [], [], 0, [], []
     for lid, d in drafts.items():
         if d.get("status") != "sent":
             continue
@@ -260,13 +276,17 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
         said = said + [{"who": "them", "at": m["at"], "text": m["text"]} for m in got
                        if not m.get("fed") and m["text"][:8000] not in theirs]
         rd = reading(th, busy)
+        twice = second(lid, th)
+        reads += [{**x, "company": name} for x in twice]
+        if rd and rd["group"] and twice and twice[-1]["at"] == max((h["at"] for h in said if h["who"] == "them"), default=""):
+            rd["second"], rd["score"] = twice[-1]["second"], twice[-1]["value"]
         booked = th.get("meeting_status") == "confirmed" and th.get("booking")
         if d.get("bounced"):
             status = "bounced"
         elif busy or any(not m.get("fed") and m["text"] for m in got) and not th.get("outcome"):
             status = "answering"
         else:
-            status = {"handed_off": "you", "opted_out": "stopped", "not_interested": "closed", "no_response": "closed"}.get(
+            status = {"handed_off": "you", "opted_out": "stopped", "not_interested": "closed", "no_response": "quiet"}.get(
                 th.get("outcome")) or ("booked" if booked else "answered" if got else "waiting")
         rec = score.get(d.get("review_id")) or {}
         edit = round(rec.get("disagreement") or 0)
@@ -281,7 +301,8 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
             meetings.append({"company": name, "contact": th.get("contact_name"), "start": b.get("start") or (th.get("slot") or {}).get("start"),
                              "label": b.get("label") or (th.get("slot") or {}).get("label"), "link": b.get("link"),
                              "invited": bool(b.get("event_id"))})
-        talks.append({**card(lid, d), "status": status, "to": sent.get("to"), "said": said[-14:], "reading": rd,
+        talks.append({**card(lid, d), "status": status, "to": sent.get("to"), "said": said[-14:], "emails": len(said), "reading": rd,
+                      "next": inbox.next_move(d, th, auto) if status in ("waiting", "answered") else None,
                       "last": max([h.get("at") or "" for h in said] + [sent.get("at") or ""]), "draft": None})
     talks.sort(key=lambda c: c["last"], reverse=True)
     log += history(run, drafts, records, lessons)
@@ -298,7 +319,8 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
                          "cost_jobs": {k: {"calls": j["calls"], "usd": j["usd"]} for k, j in (costs.get("jobs") or {}).items()}},
             "search": {k: search.get(k) for k in ("running", "step", "error", "seconds", "companies", "started_at")},
             "ready": cards, "talks": talks, "log": log[:80], "meetings": sorted(meetings, key=lambda m: m["start"] or ""),
-            "disagreement": pts[-12:],
+            "disagreement": pts[-12:], "labels": list(SCALE), "review_at": REVIEW_AT,
+            "readings": sorted(reads, key=lambda r: _epoch(r["at"]))[-12:],
             "choices": [{"id": l["domain"], "company": l["company"], "score": (l.get("score") or {}).get("total"),
                          "unsure": unsure(l), "why": reasons(l), "on": l in chosen} for l in can]}
 

@@ -6,6 +6,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
+from . import config
 from .feedback import LOCK
 from .review import REPLY_STATUS
 
@@ -92,7 +93,55 @@ def check(gmail, reviewer, scheduler, log=print, only=None, pool=None) -> dict:
             pool.submit(feed_logged, lid, reviewer, scheduler, log)
         else:
             fed += feed(lid, reviewer, scheduler, log)
-    return {"threads": len(threads), "new_replies": found, "fed": fed}
+    return {"threads": len(threads), "new_replies": found, "fed": fed,
+            **({"unreadable": {lid for (lid, _), m in zip(threads, read) if m is None}} if failed else {})}
+
+
+def first_due(d: dict):
+    """When a first email that nobody has answered is followed up. None = never: it bounced, they wrote back, or it was
+    sent before follow-ups were switched on (LEADS_FOLLOW_UP_FROM)."""
+    from .sequence2 import _tz, due_at
+    sent = d.get("sent") or {}
+    if d.get("status") != "sent" or not sent.get("thread_id") or not sent.get("at") or d.get("inbox") or d.get("bounced"):
+        return None
+    at = datetime.fromisoformat(sent["at"].replace("Z", "+00:00"))
+    return due_at(at) if at.astimezone(_tz()).date().isoformat() >= config.FOLLOW_UP_FROM else None
+
+
+def follow_up(reviewer, scheduler, blocked, now=None, skip=(), log=print) -> list[str]:
+    """First emails with no answer at all: the scheduler only knows a thread once there is a reply, so these start here."""
+    from .sequence2 import office_open
+    now, out = now or datetime.now(timezone.utc), []
+    if not office_open(now):
+        return out
+    for lid, d in list(reviewer.book.data.items()):
+        due = first_due(d)
+        if not due or now < due or lid in skip or scheduler.started(lid):
+            continue
+        lead, sent, final = reviewer.lead(lid), d["sent"], d.get("final") or {}
+        if not lead or blocked(sent.get("to"), lid):
+            continue
+        try:
+            if scheduler.follow_up_first(lid, lead, {"to": sent.get("to"), "at": sent["at"], "subject": final.get("subject"),
+                                                     "body": final.get("body")}):
+                out.append(lid)
+        except Exception as e:             # one broken thread must not stop the others
+            log(f"following up {lid} failed: {type(e).__name__}: {str(e)[:200]}")
+    return out
+
+
+def next_move(d: dict, th: dict, auto: bool) -> str | None:
+    """When the agent writes next if they stay silent (ISO), for the dashboard. None = it will not."""
+    from .sequence2 import due_at
+    p = th.get("pending") or {}
+    if p.get("kind") == "await_reply":
+        if p.get("follow_up_at"):
+            return p["follow_up_at"]
+        if p.get("nudges", 0) >= config.MAX_NUDGES or not p.get("since"):
+            return None
+        return due_at(datetime.fromisoformat(p["since"])).isoformat()
+    due = first_due(d) if auto and not th.get("lead_id") else None
+    return due.isoformat() if due else None
 
 
 def feed_logged(lid: str, reviewer, scheduler, log=print):
@@ -123,7 +172,7 @@ def _feed(lid: str, reviewer, scheduler, log) -> int:
             d = reviewer.book.data[lid]
             item = next((m for m in d.get("inbox") or [] if not m["fed"] and not m["bounce"] and m["text"]), None)
             sent = {"to": (d.get("sent") or {}).get("to"), "subject": (d.get("final") or {}).get("subject"),
-                    "body": (d.get("final") or {}).get("body")}
+                    "body": (d.get("final") or {}).get("body"), "at": (d.get("sent") or {}).get("at")}
         if not item:
             return n
         if not scheduler.takes_reply(lid):

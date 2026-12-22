@@ -2,7 +2,7 @@
 
 > **Update, 22 Dec:** a separate one-screen page in a soft Bauhaus look was tried and dropped. The app is the original
 > dashboard split into pages with a side bar (Live, Dashboard, Companies, Conversations, Metrics, Evals), in a warm palette.
-> **Live** is the one-screen page for Demo Day (Session 5's eight things). Its middle card is the email until it is sent and the
+> **Live** is the one-screen page for Demo Day (Session 5's eight things). Each reply shows the four possible labels and a second model's reading. Its middle card is the email until it is sent and the
 > conversation after; Approve & send is its only red button.
 > The colour, type and shape sections below describe what is built; the rest is the earlier plan.
 

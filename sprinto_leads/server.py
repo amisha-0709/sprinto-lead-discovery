@@ -29,6 +29,7 @@ from .metrics import compute
 from .pipeline import ORDER
 from .research import recheck
 from .review import REPLY_STATUS, Reviewer
+from .second import SecondReader
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -217,7 +218,9 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
         with check_lock:
             try:
                 res = inbox.check(gmail, rv, scheduler(), pool=answers)
-                res["timed"] = scheduler().tick(skip=inbox.unread(rv))        # follow-up dates and silence: may send email
+                skip = inbox.unread(rv) | res.pop("unreadable", set())       # silence only counts where we could look
+                res["timed"] = scheduler().tick(skip=skip) + inbox.follow_up(rv, scheduler(), suppressed.has, skip=skip)
+                double_check(rv)
                 try:
                     res["invite_bounces"] = inbox.check_invite_bounces(gmail, scheduler(), data_dir / "bounces_seen.json")
                 except GmailError:
@@ -231,6 +234,27 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 gmail.last_check = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 hub_wake.set()
 
+    second, checks = SecondReader(data_dir / "second_reads.json", llm), ThreadPoolExecutor(1, thread_name_prefix="second")
+    checking: set = set()
+
+    def double_check(rv, only=None):
+        """A second model reads each answered reply, in the background: it must never hold up an answer."""
+        s = scheduler()
+
+        def one(lid):
+            try:
+                second.check(lid, s.view(lid))
+            except Exception as e:
+                print(f"second reading for {lid} failed: {type(e).__name__}: {str(e)[:120]}", flush=True)
+            finally:
+                checking.discard(lid)
+
+        for lid, d in list(rv.book.data.items()):
+            if d.get("status") == "sent" and any(m.get("fed") for m in d.get("inbox") or []) and lid not in checking \
+                    and lid not in inbox.ANSWERING and (only is None or lid in only) and s.started(lid):
+                checking.add(lid)
+                checks.submit(one, lid)
+
     answers = ThreadPoolExecutor(config.REPLY_WORKERS, thread_name_prefix="reply")
 
     def watch_forever():
@@ -242,6 +266,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 hot = inbox.active(rv, config.GMAIL_FAST_HOURS) if gmail.connected else set()
                 if hot:
                     res = inbox.check(gmail, rv, scheduler(), only=hot, pool=answers)
+                    double_check(rv, hot)
                     gmail.last_check, gmail.last_error = datetime.now(timezone.utc).isoformat(timespec="seconds"), None
                     if res["new_replies"]:
                         hub_wake.set()
@@ -258,7 +283,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 run, rv = current()
                 s = None if rv.read_only else scheduler()
                 data = snapshot(run, rv, lambda lid: s.view(lid) if s else {}, suppressed.has, search.state(),
-                                ledger.summary(), picks.get())
+                                ledger.summary(), picks.get(), second=second.scores, auto=autopilot() and gmail.connected)
                 data.update(read_only=rv.read_only, autopilot=autopilot(), demo_recipient=config.DEMO_RECIPIENT,
                             learning=rv.status["busy"], gmail={"connected": gmail.connected, "error": gmail.last_error},
                             sender=sender)
@@ -390,7 +415,9 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 return self._json(200, data)
             if self.path == "/api/evals":
                 rep = json.loads(evals_path.read_text()) if evals_path.exists() else {}
-                return self._json(200, {**rep, "running": eval_run["on"]})
+                done = {r["id"] for r in rep.get("results") or [] if r["pass"]}
+                return self._json(200, {**rep, "running": eval_run["on"],
+                                        "todo": sum(c["id"] not in done for c in json.loads(evals.CASES.read_text()))})
             if self.path.startswith("/api/state"):
                 run, reviewer = current()
                 s2 = {} if reviewer.read_only else scheduler().state()
