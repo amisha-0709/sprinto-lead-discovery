@@ -168,6 +168,7 @@ aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; co
   <span class="spacer"></span>
   <span class="meta" id="worker"></span>
   <span id="gmailbox" class="gmailbox"></span>
+  <a href="/dashboard/live.html">Live</a>
   <button id="csv" title="Export the shortlist with POC and email">Export CSV</button>
   <button id="theme" aria-label="Toggle dark mode">Light / Dark</button>
 </header>
@@ -683,6 +684,18 @@ async function refresh() {
   clearTimeout(POLL); clearTimeout(SLOW); if (S.gmail?.connected) SLOW = setTimeout(() => { if (!DIRTY) refresh(); else SLOW = setTimeout(refresh, 60000); }, 60000);
   if (S.worker?.busy || Object.values(S.drafts).some((d) => d.status === "pending" && d.versions.at(-1)?.lessons_version < S.feedback.version)) POLL = setTimeout(refresh, 2500);
 }
+
+// ask every 3 seconds whether anything changed; load the full data only when it did
+let REV = "";
+setInterval(async () => {
+  if (document.hidden || DIRTY || $("#drawer")?.contains(document.activeElement)) return;
+  try {
+    const r = await fetch("/api/live?rev=" + REV);
+    if (r.status !== 200) return;
+    const first = !REV; REV = (await r.json()).rev;
+    if (!first) refresh();
+  } catch { /* the slow refresh still runs */ }
+}, 3000);
 
 document.addEventListener("click", (e) => {
   const cp = e.target.closest("[data-copy]"); if (cp) { navigator.clipboard?.writeText(cp.dataset.copy); cp.textContent = "✓"; e.stopPropagation(); return; }

@@ -19,6 +19,7 @@ limit. With autopilot off, or without a connected mailbox, send_reply and book_m
 """
 import json
 import operator
+import re
 import sqlite3
 import threading
 import urllib.parse
@@ -33,6 +34,7 @@ from langgraph.types import Command, interrupt
 
 from . import config
 from .calendly import CalendarTimeout, CalendarUnavailable, Calendly, with_retries
+from .costs import job
 from .feedback import LOCK
 
 REPLY_KINDS = ("interested", "confirms", "counter_proposes", "question", "maybe", "not_interested",
@@ -67,6 +69,7 @@ class State(TypedDict, total=False):
     last_reply: str
     reply_kind: str
     reply_note: str
+    reply_quote: str           # the exact words that decided the reading, checked to be in their reply
     language: str              # the language they wrote in
     questions: list            # questions they asked, to answer from the knowledge pack
     asked_times: list          # ISO times the prospect suggested
@@ -194,6 +197,7 @@ WRITE_GOALS = {
     "counter": "None of the earlier times worked. Offer the new times below.",
     "retry": "The time they picked was taken before it could be booked. Say so in a few honest words and offer the times below.",
     "answer": "Answer their questions from the facts below, then offer the times below for a call.",
+    "answer_only": "They are wary. Answer their question plainly and truthfully from the facts below. No times, no pitch, no pressure; say they can tell you to stop.",
     "later": "They asked to talk later. Acknowledge that warmly, say you will check back around {follow_up}, and do NOT offer times or push.",
     "checkin": "They asked you to check back around now. Remind them lightly of the earlier thread and offer the times below.",
     "nudge": "They have not replied. Write a short, friendly nudge (2-3 sentences) that re-offers the times below. No guilt, no pressure.",
@@ -221,10 +225,15 @@ Return {{"kind": one of {list(REPLY_KINDS)},
  "questions": questions they ask about Sprinto or the call ([] if none),
  "follow_up_date": YYYY-MM-DD when they want to be contacted again (maybe/later), or the return date for out_of_office, else null,
  "language": the language they wrote in, e.g. "English",
+ "quote": the few words from their reply that decided "kind", copied exactly (under 12 words),
+ "wary": true if they are suspicious or annoyed, or mainly ask who you are, whether you are a bot, or how you got their
+   address, without showing interest; else false,
  "note": one short sentence on what they said}}.
 Rules:
+- Read what they mean, not single words: "I'd love for you to stop emailing" is opt_out, sarcasm is not interest.
 - confirms = they accept one of the offered times. counter_proposes = they name a different time or day.
-- interested = positive, no time chosen. question = mainly asking something about Sprinto (still open to talk).
+- interested = positive, no time chosen. question = mainly asking something: about Sprinto,
+  who you are, whether you are a bot, or how you got their address.
 - maybe = unsure or "not now, maybe later". not_interested = a clear no.
 - opt_out = they ask to stop emailing, unsubscribe or be removed.
 - out_of_office = an automatic away / vacation reply.
@@ -234,6 +243,16 @@ Rules:
 - If a call is already booked: wanting a different time = counter_proposes; postponing with no new time = maybe;
   cancelling for good = not_interested.
 - unclear = you cannot tell."""
+
+
+def exact_words(quote, reply: str) -> str:
+    """The model's quote, only if those words really are in the reply; a short reply can stand for itself."""
+    flat = lambda t: re.sub(r"\s+", " ", str(t or "")).translate({0x2019: "'", 0x2018: "'", 0x201c: '"', 0x201d: '"'}).strip()
+    text, q = flat(reply), flat(quote).strip("\"' ")
+    at = text.lower().find(q.lower()) if len(q) >= 2 else -1
+    if at >= 0:
+        return text[at:at + len(q)]
+    return text if len(text) <= 90 else ""
 
 
 def booked_line(st: State) -> str:
@@ -300,10 +319,15 @@ class Scheduler:
         self.mover, self.canceller, self.notify = mover, canceller, notify
         self.crm_path = data_dir / "crm.json"
         self.sent_path = data_dir / "sequence2_sent.json"
-        self._lock = threading.RLock()
+        self._locks: dict[str, threading.RLock] = {}    # one per lead: prospects are answered in parallel
+        self._locks_guard, self._book_lock = threading.Lock(), threading.Lock()
         data_dir.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(data_dir / "sequence2.sqlite", check_same_thread=False)
+        conn = sqlite3.connect(data_dir / "sequence2.sqlite", check_same_thread=False, timeout=30)
         self.graph = self._build().compile(checkpointer=SqliteSaver(conn))
+
+    def _lock(self, lid: str) -> threading.RLock:
+        with self._locks_guard:
+            return self._locks.setdefault(lid, threading.RLock())
 
     def _auto(self, need: str = "mail") -> bool:
         if not self.autopilot():
@@ -333,14 +357,17 @@ class Scheduler:
         try:
             res = self.llm.json(classify_prompt(st), CLASSIFY_SYSTEM, model=config.MODEL_FAST, max_tokens=500)
         except Exception as e:
-            return {"reply_kind": "unclear", "reply_note": f"could not read the reply: {str(e)[:120]}",
+            return {"reply_kind": "unclear", "reply_note": f"could not read the reply: {str(e)[:120]}", "reply_quote": "",
                     "log": _ev("reading the reply failed: handing off")}
         kind = res.get("kind") if res.get("kind") in REPLY_KINDS else "unclear"
         offered = {s["start"]: s for s in st.get("times_proposed", [])}
         status = {"not_interested": "not_interested", "opt_out": "not_interested", "maybe": "maybe",
                   "needs_human": "maybe", "unclear": "maybe"}.get(       # they replied; a person decides
             kind, "interested" if kind in POSITIVE else st.get("reply_status", "no_reply"))
+        if kind == "question" and res.get("wary") is True:
+            status = "maybe"                       # "who gave you my email?" is not interest
         out = {"reply_kind": kind, "reply_note": str(res.get("note") or "")[:300], "reply_status": status,
+               "reply_quote": exact_words(res.get("quote"), st.get("last_reply") or ""),
                "asked_times": [t for t in (res.get("asked_times") or []) if isinstance(t, str)][:3],
                "questions": [str(q)[:300] for q in (res.get("questions") or []) if q][:5],
                "language": str(res.get("language") or st.get("language") or "English")[:30], "slot": {}}
@@ -375,6 +402,8 @@ class Scheduler:
         out["calendar_checked"] = False if out["reply_kind"] in ("counter_proposes", "maybe") else st.get("calendar_checked", False)
         if st.get("meeting_status") == "confirmed" and out["reply_kind"] == "question":
             out["write_kind"], out["candidates"] = "answer_booked", []
+        elif out["reply_kind"] == "question" and res.get("wary") is True:
+            out["write_kind"], out["candidates"] = "answer_only", []
         out["log"] = _ev(f"reply read as {out['reply_kind']}: {out['reply_note']}")
         return out
 
@@ -406,6 +435,8 @@ class Scheduler:
             return "plan_later"
         if k == "confirms":
             return "verify_slot"
+        if st.get("write_kind") == "answer_only":
+            return "write_reply"
         if st.get("reply_round", 0) >= config.MAX_ROUNDS:
             return "hand_off"
         return "check_calendar"
@@ -530,6 +561,8 @@ class Scheduler:
                 out["meeting_status"] = "pending_confirmation"
         if kind == "nudge":
             out["nudges"] = st.get("nudges", 0) + 1
+        if kind == "answer_only":                  # a wary prospect is never chased: silence ends the thread
+            out["nudges"] = config.MAX_NUDGES
         if kind == "checkin":
             out["follow_up_at"] = ""
         return out
@@ -547,7 +580,7 @@ class Scheduler:
                     "log": _ev("their follow-up date is here")}
         if ans.get("silent"):
             if st.get("nudges", 0) >= config.MAX_NUDGES:
-                return {"outcome": "no_response", "log": _ev(f"no reply after {config.MAX_NUDGES} nudges: closing")}
+                return {"outcome": "no_response", "log": _ev("still no reply: closing")}
             return {"write_kind": "nudge", "asked_times": [], "questions": [], "slot": {},
                     "log": _ev(f"no reply in {config.SILENCE_DAYS} working days: nudging")}
         text = str(ans.get("text") or "")[:8000]
@@ -591,7 +624,8 @@ class Scheduler:
             done = self._done(key)
             if not done:
                 try:
-                    done = self.mover(st, slot) if moving else self.booker(st, slot)
+                    with self._book_lock:          # two prospects taking the same time: one books, one is re-offered
+                        done = self.mover(st, slot) if moving else self.booker(st, slot)
                 except SlotTaken:
                     return {"reply_kind": "slot_taken", "slot": {}, "reply_round": st.get("reply_round", 0) + 1,
                             "calendar_checked": False, "log": _ev("the slot clashed on the calendar: proposing again")}
@@ -642,6 +676,10 @@ class Scheduler:
                 tmp.write_text(json.dumps(rows, indent=1))
                 tmp.replace(self.crm_path)
         except OSError as e:                       # retry table: CRM down -> escalate, a human logs it
+            try:
+                self.notify(st, f"{outcome}, but the CRM could not be updated ({e}): log it by hand")
+            except Exception:
+                pass
             return {"outcome": outcome, "crm_logged": False,
                     "handoff_reason": f"CRM write failed ({e}); log it by hand",
                     "log": _ev("update_crm failed: escalating")}
@@ -693,7 +731,7 @@ class Scheduler:
         text = (text or "").strip()
         if not text:
             raise ValueError("paste their reply first")
-        with self._lock:
+        with self._lock(lid), job("reply", lid):
             if not self.started(lid):
                 if not lead or not sent:
                     raise ValueError("send the first email (Sequence 1) before scheduling")
@@ -726,12 +764,15 @@ class Scheduler:
                         "log": _ev("they wrote again after the thread had ended")}, self._cfg(lid))
                 else:
                     raise ValueError("not waiting for a reply right now")
+            ledger = getattr(self.llm, "ledger", None)
+            if ledger:
+                ledger.count("reply")              # for the cost of answering one reply
             return self.view(lid)
 
     def invite_bounced(self, lid: str, why: str) -> dict:
         """Retry table, book_meeting row: the invite bounced, so retrying changes nothing. Abort: the
         booking is off, the thread goes to the Growth Lead (with an alert), the CRM is updated."""
-        with self._lock:
+        with self._lock(lid):
             if self.pending(lid) or self.view(lid).get("outcome") != "booked":
                 return self.view(lid)
             self.graph.update_state(self._cfg(lid), {
@@ -754,7 +795,7 @@ class Scheduler:
         return (p or {}).get("kind") == "await_reply" or self.reopens(lid)
 
     def resume(self, lid: str, kind: str, answer: dict) -> dict:
-        with self._lock:
+        with self._lock(lid), job("reply", lid):
             p = self.pending(lid)
             if not p or p["kind"] != kind:
                 raise ValueError(f"nothing waiting for {kind.replace('_', ' ')}")
@@ -762,36 +803,39 @@ class Scheduler:
             self.graph.invoke(Command(resume={"ok": True, **answer}), self._cfg(lid))
             return self.view(lid)
 
-    def tick(self, now: datetime | None = None) -> list[str]:
+    def tick(self, now: datetime | None = None, skip=()) -> list[str]:
         """Time-driven steps: a follow-up date that has come, or silence past SILENCE_DAYS working days.
         Called by the reply watcher, never by a page load (it can send email)."""
         now, moved = now or _now(), []
-        with self._lock:
-            for lid in self.thread_ids():
+        for lid in self.thread_ids():
+            if lid in skip:                        # a reply of theirs is waiting to be read
+                continue
+            lock = self._lock(lid)
+            if not lock.acquire(blocking=False):   # a reply of theirs is being answered right now: not silent
+                continue
+            try:
                 p = self.pending(lid)
                 if not p or p["kind"] != "await_reply":
                     continue
-                fu = p.get("follow_up_at")
-                if fu:
-                    if now.astimezone(_tz()).date().isoformat() >= fu:
-                        self.graph.invoke(Command(resume={"followup": True}), self._cfg(lid))
-                        moved.append(lid)
-                    continue                       # waiting for their date: silence doesn't count
-                since = p.get("since")
-                if since and working_days_between(datetime.fromisoformat(since), now) >= config.SILENCE_DAYS:
-                    self.graph.invoke(Command(resume={"silent": True}), self._cfg(lid))
+                fu, since, move = p.get("follow_up_at"), p.get("since"), None
+                if fu:                             # waiting for their date: silence doesn't count
+                    move = "followup" if now.astimezone(_tz()).date().isoformat() >= fu else None
+                elif since and working_days_between(datetime.fromisoformat(since), now) >= config.SILENCE_DAYS:
+                    move = "silent"
+                if move:
+                    with job("reply", lid):
+                        self.graph.invoke(Command(resume={move: True}), self._cfg(lid))
                     moved.append(lid)
+            finally:
+                lock.release()
         return moved
 
     check_silence = tick                           # the old name
 
     def thread_ids(self) -> list[str]:
-        seen = []
-        for c in self.graph.checkpointer.list(None):
-            t = c.config["configurable"]["thread_id"]
-            if t not in seen:
-                seen.append(t)
-        return seen
+        self.graph.checkpointer.setup()
+        with self.graph.checkpointer.cursor(transaction=False) as cur:
+            return [r[0] for r in cur.execute("SELECT DISTINCT thread_id FROM checkpoints")]
 
     def view(self, lid: str) -> dict:
         v = dict(self.graph.get_state(self._cfg(lid)).values)
@@ -803,7 +847,7 @@ class Scheduler:
 
     def reset(self, lid: str):
         """Forget a thread entirely (used to clear test runs): its state, CRM row and once-only records."""
-        with self._lock, LOCK:
+        with self._lock(lid), LOCK:
             self.graph.checkpointer.delete_thread(lid)
             if self.crm_path.exists():
                 rows = [r for r in json.loads(self.crm_path.read_text()) if r["lead_id"] != lid]

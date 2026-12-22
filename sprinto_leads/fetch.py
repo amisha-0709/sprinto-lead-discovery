@@ -6,6 +6,7 @@ from urllib import robotparser
 from urllib.parse import urljoin, urlparse
 
 import requests
+import urllib3
 
 from . import config
 
@@ -45,7 +46,7 @@ class Fetcher:
     def get(self, url: str) -> Page:
         page = self._get(url)
         self.log.append({"url": url, "ok": page.ok, "status": page.status, "reason": page.reason,
-                         "at": round(time.time(), 2), "lead": self.context, "chars": len(page.text or "")})
+                         "at": round(time.time(), 2), "lead": self.context, "chars": len(page.html or "")})
         return page
 
     def _get(self, url: str) -> Page:
@@ -55,7 +56,8 @@ class Fetcher:
             r = self.session.get(url, timeout=config.FETCH_TIMEOUT, allow_redirects=True, stream=True)
             raw = r.raw.read(config.MAX_PAGE_BYTES, decode_content=True)
             html = raw.decode(r.encoding or "utf-8", errors="replace")
-        except requests.RequestException as e:
+        except (requests.RequestException, urllib3.exceptions.HTTPError, OSError, LookupError) as e:
+            # the body is read from the raw stream, so a stall or a bad charset arrives as a lower-level error
             msg = str(e)
             reason = "network_blocked" if "403" in msg and "proxy" in msg.lower() else "network_error"
             return Page(url, False, reason=reason)

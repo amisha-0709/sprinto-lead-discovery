@@ -17,9 +17,9 @@ class Suppression:
         except (OSError, ValueError):
             return {}
 
-    def add(self, email: str, lead_id: str = ""):
-        """Stop emailing this company. The address is blocked too, except the Demo Day inbox, which every
-        company's email goes to: one opt-out there must not silence the others."""
+    def add(self, email: str, lead_id: str = "", shared: bool = False):
+        """Stop emailing this company. The address is blocked too, except a shared inbox (the Demo Day one, or an
+        address the Growth Lead typed in place of the contact's): one opt-out there must not silence the others."""
         email = (email or "").strip().lower()
         if not email and not lead_id:
             return
@@ -28,7 +28,7 @@ class Suppression:
             d = self._load()
             if lead_id:
                 d[f"lead:{lead_id}"] = {"email": email, "at": now}
-            if email and email != config.DEMO_RECIPIENT:
+            if email and not (lead_id and shared) and email != config.DEMO_RECIPIENT:
                 d[email] = {"lead_id": lead_id, "at": now}
             self.path.write_text(json.dumps(d, indent=1))
 

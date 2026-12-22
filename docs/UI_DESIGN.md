@@ -1,5 +1,10 @@
 # UI design: the dashboard
 
+> **Update, 22 Dec:** the chosen direction is the soft Bauhaus look: ivory and dark brown surfaces, large rounded
+> cards, Jost for headings, and red, yellow and blue used only with a meaning (red circle = qualified, yellow square =
+> review, outlined triangle = ruled out, red button = the next step). `dashboard/live.html` is the first screen in it.
+> The five-view plan below moves to this look after Demo Day.
+
 This sets the direction for `dashboard/index.html`. (`DESIGN.md` covers the scraping loop.)
 
 **Who uses it**

@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 from . import ats, config
 from .clean import clean_html, same_site
 from .evidence_map import PAGES, RUNGS
-from .extract import CERT_RE, certs, extract_fields
+from .extract import AUDITED, CERT_RE, certs, extract_fields
 from .llm import LLMError
 from .scoring import band, decided, filled, held_certs, score
 
@@ -65,7 +65,7 @@ def research(company: dict, fetcher, llm) -> dict:
         pages.append({"type": "home", "url": url, "ok": page.ok, "reason": page.reason, "counted": False})
         if page.ok:
             emails.update(EMAIL_RX.findall(page.html))
-            home = clean_html(page.html, page.final_url or url)
+            home, home_url = clean_html(page.html, page.final_url or url), page.final_url or url
             if home.js_shell:
                 pages[-1].update(ok=False, reason="js_rendered")
                 flags.append("homepage needs JavaScript; facts may be missing")
@@ -80,7 +80,7 @@ def research(company: dict, fetcher, llm) -> dict:
         flags.append(f"model failed on the homepage: {e}")
         return finish(company, fields, rejected, pages, flags, tried, "unresolved",
                       short="model unavailable while reading the homepage", emails=emails)
-    merge(fields, got); rejected += rej
+    merge(fields, got); rejected += rej + mentioned(got, rej, home, home_url)
     tried.add("home")
     links = home.links
 
@@ -159,7 +159,7 @@ def fetch_rung(rung, links, domain, fetcher, llm, name, fields, rejected, pages,
         except LLMError as e:
             pages[-1].update(ok=False, reason=f"model_error: {str(e)[:80]}")
             return {}
-        rejected += rej
+        rejected += rej + (mentioned(got, rej, clean, url) if rung in ("trust", "product") else [])
         return got
     return {}
 
@@ -182,16 +182,34 @@ def gates(fields: dict) -> str | None:
         return "already certified: " + ", ".join(c.get("name", "?") for c in held)
     if (fields.get("sells_to_business") or {}).get("value") is False:
         return "not B2B software: " + str(filled(fields, "buyer") or "consumer or non-software")
+    return size_gate(fields)
+
+
+def size_gate(fields: dict) -> str | None:
+    """Clearly outside the 50-200 employees Sprinto sells to."""
+    n, quote = filled(fields, "headcount"), str((fields.get("headcount") or {}).get("quote") or "")
+    if not isinstance(n, int) or n <= 0:
+        return None
+    lo, hi = config.ICP_EMPLOYEES_NEAR
+    band_ = "{}-{}".format(*config.ICP_EMPLOYEES)
+    if n > hi:
+        return f"too large: about {n:,} employees (we sell to {band_})"
+    if n < lo and not re.search(rf"\b{n}\s*\+", quote):      # "30+ people" is a floor, not a size
+        return f"too small: about {n} employees (we sell to {band_})"
     return None
 
 
+MENTIONED = "named on the page, not read as held"
 TRUST_HOSTS = ("safebase", "vanta", "drata", "trustcenter")
 
 
 def certification_doubt(fields: dict, pages: list, rejected: list) -> str | None:
     """Why 'not certified' can't be trusted here. Such a company may still be reviewed, never auto-qualified."""
-    if filled(fields, "certifications"):
+    named = filled(fields, "certifications") or []
+    if any(str(c.get("status", "")).lower() in ("certified", "in_progress") for c in named):
         return None
+    if any(rx.search(str(c.get("name"))) for c in named for rx in AUDITED):
+        return "the site names SOC 2, ISO 27001 or similar, but it is not clear whose it is: check by hand"
     for p in pages:
         host = urlparse(p["url"]).netloc
         if p["type"] == "trust" and p["ok"] and (host.startswith("trust.") or any(h in host for h in TRUST_HOSTS)):
@@ -199,7 +217,22 @@ def certification_doubt(fields: dict, pages: list, rejected: list) -> str | None
     if any(r["field"] == "certifications" and r["why"] == "quote not on page" and CERT_RE.search(str(r.get("quote")))
            for r in rejected):
         return "the site seems to claim a certification, but the quote could not be verified: check by hand"
+    if any(r["field"] == "certifications" and r["why"] == MENTIONED for r in rejected):
+        return "the site names SOC 2, ISO 27001 or similar, but it is not clear whose it is: check by hand"
     return None
+
+
+def mentioned(got: dict, rej: list, clean, url: str) -> list:
+    """A page that names SOC 2 or ISO 27001 while the model reported no certification: never pass over it silently."""
+    if "certifications" in got or any(r["field"] == "certifications" for r in rej):
+        return []
+    text = f"{clean.text}\n{clean.footer}"
+    for rx in AUDITED:
+        m = rx.search(text)
+        if m:
+            around = text[max(0, m.start() - 60):m.end() + 60].replace("\n", " ").strip()
+            return [{"field": "certifications", "value": m.group(), "quote": around, "url": url, "why": MENTIONED}]
+    return []
 
 
 def recheck(lead: dict) -> dict:
@@ -224,6 +257,9 @@ def recheck(lead: dict) -> dict:
                    for x in s["signals"]]
         return {**lead, "fields": fields, "verdict": "disqualified", "short_circuit": gates({"certifications": fields["certifications"]}),
                 "score": {**s, "signals": signals, **{k: s[k] - lost for k in ("total", "min", "max")}}}
+    size = size_gate(fields)
+    if size:
+        return {**lead, "fields": fields, "verdict": "disqualified", "short_circuit": size}
     doubt = certification_doubt(fields, lead.get("pages") or [], rejected)
     if not doubt:
         return lead
@@ -250,6 +286,8 @@ def finish(company, fields, rejected, pages, flags, tried, verdict, short=None, 
             flags.append("no trust/security page found: treated as not certified")
         stage_known = "funding_stage" in fields or (filled(fields, "open_roles") or 0) >= 5 or \
             filled(fields, "enterprise_tier") is True
+        if not filled(fields, "headcount"):
+            flags.append("company size not stated on the pages read")
         if not stage_known:
             flags.append("stage not confirmed: ranked lower")
     return {**company, "fields": fields, "rejected": rejected, "pages": pages, "flags": flags,

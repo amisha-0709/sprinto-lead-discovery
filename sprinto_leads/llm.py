@@ -5,6 +5,7 @@ Gemini API over REST, or OpenRouter's OpenAI-compatible endpoint.
 """
 import json
 import re
+import threading
 import time
 
 import requests
@@ -17,7 +18,8 @@ class LLMError(RuntimeError):
 
 
 class LLM:
-    def __init__(self, provider: str | None = None):
+    def __init__(self, provider: str | None = None, ledger=None):
+        self.ledger, self._count_lock = ledger, threading.Lock()
         self.provider = provider or config.PROVIDER
         self.cost_usd = 0.0
         self.calls = 0
@@ -27,6 +29,14 @@ class LLM:
             import anthropic
             self._anthropic = anthropic
             self._client = anthropic.Anthropic(api_key=config.ANTHROPIC_KEY or None, max_retries=3)
+
+    def _spent(self, usd: float):
+        """One answered call. Several replies and searches run at once, so the sum is locked."""
+        with self._count_lock:
+            self.calls += 1
+            self.cost_usd += usd
+        if self.ledger:
+            self.ledger.add(usd)
 
     def json(self, prompt: str, system: str, model: str | None = None, max_tokens: int = 2000) -> dict | list:
         model = model or config.MODEL_SMART
@@ -59,9 +69,8 @@ class LLM:
             raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
         except a.APIConnectionError as e:
             raise LLMError(f"cannot reach the Claude API: {e}") from e
-        self.calls += 1
         inp, out = config.PRICES.get(r.model, config.PRICES.get(model, (0, 0)))
-        self.cost_usd += (r.usage.input_tokens * inp + r.usage.output_tokens * out) / 1e6
+        self._spent((r.usage.input_tokens * inp + r.usage.output_tokens * out) / 1e6)
         if r.stop_reason == "refusal":
             raise LLMError("model declined the request")
         if r.stop_reason == "max_tokens":
@@ -103,7 +112,7 @@ class LLM:
             if r.status_code != 200:
                 msg = (data.get("error") or {}).get("message") or r.text[:200]
                 raise LLMError(f"Gemini API {r.status_code}: {msg}")
-            self.calls += 1
+            self._spent(0.0)                                 # Gemini's reply names no price
             cand = (data.get("candidates") or [{}])[0]
             if cand.get("finishReason") == "MAX_TOKENS":
                 raise LLMError("model reply cut off at max_tokens")
@@ -164,8 +173,7 @@ class LLM:
                         data = r.json()
                 if "error" in data:
                     raise LLMError(str(data["error"]))
-                self.calls += 1
-                self.cost_usd += float((data.get("usage") or {}).get("cost") or 0)
+                self._spent(float((data.get("usage") or {}).get("cost") or 0))
                 choice = data["choices"][0]
                 content = choice["message"].get("content")
                 if not isinstance(content, str) or not content.strip():

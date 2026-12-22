@@ -7,10 +7,12 @@ import queue
 import re
 import threading
 import traceback
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config
+from .costs import job
 from .drafts import write_draft
 from .feedback import LOCK, Store, disagreement, sectors_of, segment_of, series
 
@@ -82,6 +84,8 @@ class Reviewer:
         self.leads, self.llm, self.read_only = leads, llm, read_only
         self.book = DraftBook(data_dir / "drafts.json")
         self.store = Store(data_dir / "feedback.json")
+        self._sending: set = set()
+        self.first = lambda: []       # leads to redraft before the others (the ones on the Live page)
         self.jobs: queue.Queue = queue.Queue()
         self.status = {"busy": False, "last_error": None, "last_event": None}
         if not read_only:
@@ -91,7 +95,8 @@ class Reviewer:
         return next((l for l in self.leads if l.get("domain") == lid), None)
 
     def review(self, lid: str, action: str, subject: str = "", body: str = "", reason: str = "",
-               to: str = "") -> dict:
+               to: str = "", base: int | None = None) -> dict:
+        """`base` is the draft version the reviewer had on screen: a newer one may have arrived while they edited."""
         if self.read_only:
             raise PermissionError("demo data is read-only")
         if action not in ("approve", "edit", "reject"):
@@ -102,6 +107,7 @@ class Reviewer:
         lead, before = self.lead(lid), self.book.latest(lid)
         if not lead or not before:
             raise KeyError("no draft for this lead")
+        before = next((v for v in self.book.data[lid]["versions"] if base and v["v"] == base), before)
         with LOCK:
             d = self.book.data[lid]
             if d["status"] == "sent":
@@ -160,8 +166,8 @@ class Reviewer:
             self.book.save()
             return d
 
-    def ready_to_send(self, lid: str, to: str) -> dict:
-        """The approved email, checked before anything goes out. Raises if it can't be sent."""
+    def may_email(self, lid: str):
+        """Raises if this company must not get a first email, whatever the draft says."""
         if self.read_only:
             raise PermissionError("demo data is read-only")
         if lid.lower().removeprefix("www.") in config.EXISTING_CUSTOMERS:
@@ -169,6 +175,10 @@ class Reviewer:
         lead = self.lead(lid) or {}
         if lead.get("verdict") == "disqualified":
             raise PermissionError(f"{lead.get('company') or lid} is ruled out ({lead.get('short_circuit')}): no cold outreach")
+
+    def ready_to_send(self, lid: str, to: str) -> dict:
+        """The approved email, checked before anything goes out. Raises if it can't be sent."""
+        self.may_email(lid)
         to = config.DEMO_RECIPIENT or (to or "").strip()
         if not EMAIL_RE.fullmatch(to):
             raise ValueError("a valid To address is needed")
@@ -179,6 +189,19 @@ class Reviewer:
             if not (d.get("final") or {}).get("body"):
                 raise ValueError("the approved email is empty")
             return {"to": to, "subject": d["final"]["subject"], "body": d["final"]["body"]}
+
+    @contextmanager
+    def sending(self, lid: str):
+        """Hold this lead while its email goes out: a double click, or two people, must not send it twice."""
+        with LOCK:
+            if lid in self._sending:
+                raise ValueError("this email is already being sent")
+            self._sending.add(lid)
+        try:
+            yield
+        finally:
+            with LOCK:
+                self._sending.discard(lid)
 
     def unsend(self, lid: str):
         """Put a sent test email back to approved, so it can go to the real contact later."""
@@ -213,6 +236,8 @@ class Reviewer:
         while True:
             kind, arg = self.jobs.get()
             self.status["busy"] = True
+            token = job("draft")
+            token.__enter__()
             try:
                 if kind == "learn":
                     rec = next((r for r in self.store.data["records"] if r["id"] == arg), None)
@@ -223,13 +248,15 @@ class Reviewer:
                         self.status["last_event"] = f"learned {len(added)} new lesson(s) from {rec['company']}"
                     except Exception as e:
                         self.status["last_error"] = f"could not learn from {rec['company']}: {e}"
-                    draft_pending(self.leads, self.book, self.store, self.llm)
+                    first = set(self.first())
+                    draft_pending(sorted(self.leads, key=lambda l: l.get("domain") not in first), self.book, self.store, self.llm)
                 elif kind == "redraft":
                     draft_pending(self.leads, self.book, self.store, self.llm, only=arg)
             except Exception as e:
                 self.status["last_error"] = str(e)
                 traceback.print_exc()
             finally:
+                token.__exit__(None, None, None)
                 self.status["busy"] = not self.jobs.empty()
 
     def state(self) -> dict:

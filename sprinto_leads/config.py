@@ -75,6 +75,11 @@ USER_AGENT = "Mozilla/5.0 (compatible; SprintoLeadResearch/0.1; public pages onl
 QUALIFY_AT = 70
 REVIEW_AT = 40
 
+# Sprinto's ICP is 50-200 employees. Sizes on a website are rounded and often old, so a company just outside
+# the band still counts; only one clearly outside it is ruled out. An unstated size is flagged, never a reason to drop.
+ICP_EMPLOYEES = (50, 200)
+ICP_EMPLOYEES_NEAR = (40, 250)
+
 # --- Contact (Rubric 3) ----------------------------------------------------------
 EARLY_STAGE_HEADCOUNT = 50
 
@@ -109,7 +114,10 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 PUBLIC_URL = (os.environ.get("LEADS_PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
-GMAIL_POLL_SECONDS = max(5, int(os.environ.get("LEADS_GMAIL_POLL_SECONDS", "10")))   # how often to look for replies
+GMAIL_POLL_SECONDS = max(5, int(os.environ.get("LEADS_GMAIL_POLL_SECONDS", "10")))   # every thread, follow-ups, bounces
+GMAIL_FAST_SECONDS = max(1.0, float(os.environ.get("LEADS_GMAIL_FAST_SECONDS", "2")))   # threads active in the last hours
+GMAIL_FAST_HOURS = 3
+REPLY_WORKERS = 4          # replies answered at the same time (each prospect still in order)
 FROM_NAME = os.environ.get("LEADS_FROM_NAME", "").strip()
 
 # Sequence 2 on autopilot: the agent answers replies, books and follows up by itself (first email still approved)

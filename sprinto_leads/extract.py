@@ -62,10 +62,10 @@ def validate(raw: dict, wanted: list, page: Clean, url: str, page_type: str) -> 
 
 LIST_FIELDS = {"enterprise_customers", "security_features", "compliance_roles", "regulated_buyers", "cloud_stack"}
 ISO = r"iso(?: ?/ ?iec)?[ /-]?"
-CERT_RE = re.compile(rf"\bsoc ?[123](?!\d)|aicpa soc|{ISO}(?:27001|27701|42001)|hipaa|pci[ -]?dss|gdpr|fedramp|hitrust", re.I)
+CERT_RE = re.compile(rf"\bsoc[ \-\u2010\u2011]?[123](?!\d)|aicpa soc|{ISO}(?:27001|27701|42001)|hipaa|pci[ -]?dss|gdpr|fedramp|hitrust", re.I)
 # Certifications an outside auditor grants. Companies show these as a bare badge ("SOC 2 Type II"), so naming one
 # as their own is the claim. GDPR and HIPAA are laws, not certificates: those still need a held-status word.
-AUDITED = [re.compile(p, re.I) for p in (r"\bsoc ?[123](?!\d)|aicpa soc", ISO + r"27001", ISO + r"27701", ISO + r"42001",
+AUDITED = [re.compile(p, re.I) for p in (r"\bsoc[ \-\u2010\u2011]?[123](?!\d)|aicpa soc", ISO + r"27001", ISO + r"27701", ISO + r"42001",
                                          r"pci[ -]?dss", r"fedramp", r"hitrust")]
 NOT_OWN_RE = re.compile(r"\b(help(s|ing)?|automat\w+|read(y|iness)|roadmap|checklist|requirements?|your (soc|iso|pci)|"
                         r"get(ting)? (soc|iso|pci|certified|compliant))\b", re.I)

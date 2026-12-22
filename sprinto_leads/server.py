@@ -1,6 +1,8 @@
 """Dashboard server: static files plus a small JSON API for the review queue."""
 import base64
 import functools
+import gzip
+import hashlib
 import hmac
 import http.server
 import json
@@ -10,10 +12,14 @@ import secrets
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, inbox
+from . import config, evals, inbox
+from .costs import Ledger
+from .live import Picks, ready, snapshot
+from .livesearch import LiveSearch
 from .hubspot import HubSpot, status_of
 from .gmail import Gmail, GmailAuth, GmailError, SlotClash
 from .knowledge import Knowledge
@@ -61,14 +67,20 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
     if host not in ("127.0.0.1", "localhost", "::1") and not password and not config.PUBLIC:
         # the dashboard shows real people's names and emails: never expose it without a login
         raise SystemExit(f"refusing to listen on {host} without LEADS_DASHBOARD_PASSWORD set")
-    llm = llm or LLM()
+    ledger = Ledger(data_dir / "costs.json")
+    llm = llm or LLM(ledger=ledger)
     live, lock = data_dir / "leads.json", threading.Lock()
     cur = {}
-    sched = {}
+    sched, sched_lock = {}, threading.RLock()
 
     autopilot_path = data_dir / "autopilot.json"
     suppressed = Suppression(data_dir)
     knowledge = Knowledge(data_dir)
+
+    def opt_out(email: str, lid: str):
+        """Block the company; and the address too, unless it is a stand-in inbox typed in place of the contact's."""
+        found = (((current()[1].lead(lid) or {}).get("email") or {}).get("address") or "").lower()
+        suppressed.add(email, lid, shared=(email or "").lower() != found)
 
     def autopilot() -> bool:
         try:
@@ -134,6 +146,10 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
 
     def scheduler():
         """Sequence 2, created on first use so a server without the LangGraph extras still serves the review queue."""
+        with sched_lock:
+            return _scheduler()
+
+    def _scheduler():
         if "s" not in sched:
             from .sequence2 import Scheduler
             _, rv = current()
@@ -141,7 +157,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 data_dir, llm, mailer=mailer if gmail.connected else None,
                 booker=booker, autopilot=lambda: autopilot() and gmail.connected,
                 knowledge=knowledge.text, lessons=lambda: current()[1].store.top_lessons(),
-                suppress=lambda email, lid: suppressed.add(email, lid), notify=notify)
+                suppress=opt_out, notify=notify)
         s = sched["s"]
         s.mailer = mailer if gmail.connected else None
         s.booker = booker if gmail.connected and gmail.can_book else None
@@ -183,8 +199,10 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 run, store_dir, demo = load(data_dir)
                 cur.update(mtime=mtime, run=run, demo=demo,
                            reviewer=Reviewer(store_dir, run["leads"], llm, read_only=demo))
+                cur["reviewer"].first = picks.get
             return cur["run"], cur["reviewer"]
 
+    picks, search = Picks(data_dir / "live_picks.json"), LiveSearch(data_dir, llm, ledger)
     run, reviewer = current()
     demo = cur["demo"]
     gmail = Gmail(data_dir)
@@ -198,8 +216,8 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             return {"threads": 0, "new_replies": 0, "fed": 0}
         with check_lock:
             try:
-                res = inbox.check(gmail, rv, scheduler())
-                res["timed"] = scheduler().tick()        # follow-up dates and silence: may send email
+                res = inbox.check(gmail, rv, scheduler(), pool=answers)
+                res["timed"] = scheduler().tick(skip=inbox.unread(rv))        # follow-up dates and silence: may send email
                 try:
                     res["invite_bounces"] = inbox.check_invite_bounces(gmail, scheduler(), data_dir / "bounces_seen.json")
                 except GmailError:
@@ -213,9 +231,73 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 gmail.last_check = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 hub_wake.set()
 
+    answers = ThreadPoolExecutor(config.REPLY_WORKERS, thread_name_prefix="reply")
+
+    def watch_forever():
+        """The fast lane: conversations active in the last hours are looked at every couple of seconds."""
+        while True:
+            time.sleep(config.GMAIL_FAST_SECONDS)
+            try:
+                _, rv = current()
+                hot = inbox.active(rv, config.GMAIL_FAST_HOURS) if gmail.connected else set()
+                if hot:
+                    res = inbox.check(gmail, rv, scheduler(), only=hot, pool=answers)
+                    gmail.last_check, gmail.last_error = datetime.now(timezone.utc).isoformat(timespec="seconds"), None
+                    if res["new_replies"]:
+                        hub_wake.set()
+            except Exception as e:
+                gmail.last_error = config.redact(str(e))[:200]
+                time.sleep(3)
+
+    live_cache, live_lock = {}, threading.Lock()
+
+    def live_state() -> dict:
+        """The Live page's data, worked out at most once a second however many people have it open."""
+        with live_lock:
+            if time.monotonic() - live_cache.get("at", -9) > 1:
+                run, rv = current()
+                s = None if rv.read_only else scheduler()
+                data = snapshot(run, rv, lambda lid: s.view(lid) if s else {}, suppressed.has, search.state(),
+                                ledger.summary(), picks.get())
+                data.update(read_only=rv.read_only, autopilot=autopilot(), demo_recipient=config.DEMO_RECIPIENT,
+                            learning=rv.status["busy"], gmail={"connected": gmail.connected, "error": gmail.last_error},
+                            sender=sender)
+                data["rev"] = hashlib.md5(json.dumps(data, default=str).encode()).hexdigest()[:12]
+                live_cache.update(at=time.monotonic(), data=data)
+            return live_cache["data"]
+
+    evals_path, eval_run = data_dir / "evals.json", {"on": False, "starts": []}
+
+    def run_evals(only: str):
+        """The eval cases against this server's own model. The page is public, so a few runs a day at most."""
+        with live_lock:
+            eval_run["starts"] = [t for t in eval_run["starts"] if time.time() - t < 86400]
+            if eval_run["on"]:
+                raise ValueError("the evals are already running")
+            if len(eval_run["starts"]) >= 8:
+                raise ValueError("the evals have run 8 times today")
+            eval_run.update(on=True, starts=eval_run["starts"] + [time.time()])
+
+        def go():
+            try:
+                before = ledger.usd("evals")
+                old = json.loads(evals_path.read_text()) if evals_path.exists() else None
+                rep = evals.run(llm, only, old)
+                rep["cost_usd"] = round(ledger.usd("evals") - before, 5)
+                evals_path.write_text(json.dumps(rep, indent=1))
+            except Exception as e:
+                print(f"evals stopped: {type(e).__name__}: {config.redact(str(e))[:200]}", flush=True)
+            finally:
+                eval_run["on"] = False
+        threading.Thread(target=go, daemon=True).start()
+
     def poll_forever():
         while True:
             time.sleep(config.GMAIL_POLL_SECONDS)
+            try:
+                knowledge.text()                 # refresh Sprinto's facts here, never while a prospect is waiting
+            except Exception as e:
+                print(f"knowledge refresh failed: {type(e).__name__}: {str(e)[:150]}", flush=True)
             try:
                 check_inbox()
             except Exception as e:   # logged on the dashboard; the next pass tries again
@@ -257,6 +339,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
 
     if not demo:
         threading.Thread(target=poll_forever, daemon=True).start()
+        threading.Thread(target=watch_forever, daemon=True).start()
         if hub.configured:
             threading.Thread(target=hub_forever, daemon=True).start()
             hub_wake.set()
@@ -282,6 +365,9 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             body = json.dumps(obj, default=str).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
+            if len(body) > 2000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                body = gzip.compress(body, 5)
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -296,6 +382,15 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 return self._json(200, {"ok": True})
             if not self._authorized():
                 return
+            if self.path.split("?")[0] == "/api/live":
+                data = live_state()
+                if self.path.endswith("rev=" + data["rev"]):   # nothing new: an open tab costs almost nothing
+                    self.send_response(204)
+                    return self.end_headers()
+                return self._json(200, data)
+            if self.path == "/api/evals":
+                rep = json.loads(evals_path.read_text()) if evals_path.exists() else {}
+                return self._json(200, {**rep, "running": eval_run["on"]})
             if self.path.startswith("/api/state"):
                 run, reviewer = current()
                 s2 = {} if reviewer.read_only else scheduler().state()
@@ -317,7 +412,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 return self._oauth()
             if self.path in ("/", ""):
                 self.send_response(302)
-                self.send_header("Location", "/dashboard/")
+                self.send_header("Location", "/dashboard/live.html")
                 return self.end_headers()
             clean = posixpath.normpath(urllib.parse.unquote(self.path.split("?", 1)[0].split("#", 1)[0]))
             if not (clean.startswith("/dashboard/") or clean.startswith("/docs/") or clean == "/dashboard"):
@@ -362,6 +457,38 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             finally:
                 hub_wake.set()         # anything a click changed goes to HubSpot within seconds
 
+        def _send_first(self, reviewer, lid: str, to: str):
+            m = reviewer.ready_to_send(lid, to)
+            if suppressed.has(m["to"], lid):
+                raise PermissionError(f"{lid} asked not to be emailed")
+            try:
+                res = gmail.send(m["to"], m["subject"], m["body"])
+            except GmailError as e:
+                return self._json(502 if not isinstance(e, GmailAuth) else 401, {"error": str(e)})
+            reviewer.mark_sent(lid, m["to"], gmail={**res, "subject": m["subject"]})
+            return self._json(200, {"ok": True})
+
+        def _live(self, body: dict, reviewer):
+            if self.path == "/api/live/search":
+                return self._json(202, {"search": search.start()})
+            if self.path == "/api/live/picks":
+                ok = {l["domain"] for l in ready(reviewer.leads, reviewer.book.data, suppressed.has)}
+                return self._json(200, {"picks": picks.set(body.get("ids") or [], ok)})
+            if self.path == "/api/live/send":
+                # one click by a person: approve exactly the words on their screen, then send them
+                lid, subject, text = body.get("lead_id", ""), str(body.get("subject") or "").strip(), str(body.get("body") or "").strip()
+                if not subject or not text:
+                    raise ValueError("the email needs a subject and a body")
+                if not gmail.connected:
+                    return self._json(401, {"error": "connect Gmail first"})
+                with reviewer.sending(lid):
+                    if suppressed.has(str(body.get("to") or ""), lid):
+                        raise PermissionError("this company asked not to be emailed")
+                    reviewer.may_email(lid)          # refuse before anything is recorded or learned
+                    reviewer.review(lid, "edit", subject, text, to=str(body.get("to") or ""), base=body.get("v"))
+                    return self._send_first(reviewer, lid, str(body.get("to") or ""))
+            return self._json(404, {"error": "unknown endpoint"})
+
         def _post(self):
             if not self._authorized():
                 return
@@ -379,27 +506,31 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                     rec = reviewer.review(body.get("lead_id", ""), body.get("action", ""), body.get("subject", ""),
                                           body.get("body", ""), body.get("reason", ""), body.get("to") or "")
                     return self._json(200, {"record": rec})
+                if self.path.startswith("/api/live/"):
+                    if reviewer.read_only:
+                        raise PermissionError("demo data is read-only")
+                    try:
+                        return self._live(body, reviewer)
+                    finally:
+                        live_cache.pop("at", None)      # the click shows at once
+                if self.path == "/api/evals/run":
+                    run_evals("failed" if body.get("only") == "failed" else "")
+                    return self._json(202, {"running": True})
                 if self.path == "/api/sent":
                     reviewer.mark_sent(body.get("lead_id", ""), body.get("to") or "")
                     return self._json(200, {"ok": True})
                 if self.path == "/api/gmail/send":
                     # sends only the approved text: the browser picks the address, never the words
                     lid = body.get("lead_id", "")
-                    m = reviewer.ready_to_send(lid, body.get("to") or "")
-                    if suppressed.has(m["to"], lid):
-                        raise PermissionError(f"{lid} asked not to be emailed")
-                    try:
-                        res = gmail.send(m["to"], m["subject"], m["body"])
-                    except GmailError as e:
-                        return self._json(502 if not isinstance(e, GmailAuth) else 401, {"error": str(e)})
-                    reviewer.mark_sent(lid, m["to"], gmail={**res, "subject": m["subject"]})
-                    return self._json(200, {"ok": True})
+                    with reviewer.sending(lid):
+                        return self._send_first(reviewer, lid, body.get("to") or "")
                 if self.path == "/api/gmail/check":
                     try:
                         return self._json(200, check_inbox())
                     except GmailError as e:
                         return self._json(502, {"error": str(e)})
                 if self.path == "/api/autopilot":
+                    live_cache.pop("at", None)
                     autopilot_path.write_text(json.dumps({"on": bool(body.get("on"))}))
                     return self._json(200, {"autopilot": autopilot()})
                 if self.path == "/api/hubspot/sync":

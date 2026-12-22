@@ -2,10 +2,15 @@
 reply from the prospect to the scheduling agent (Sequence 2), so nobody has to paste it in.
 
 The agent still only drafts: anything it wants to send waits for the Growth Lead's click."""
-from datetime import datetime, timezone
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 from .feedback import LOCK
 from .review import REPLY_STATUS
+
+ANSWERING: set = set()          # leads whose reply the agent is working on right now
+_guard = threading.Lock()
 
 
 def _iso(ts: float) -> str:
@@ -20,17 +25,51 @@ def last_message_id(d: dict) -> str | None:
     return (d.get("sent") or {}).get("message_id")
 
 
-def check(gmail, reviewer, scheduler, log=print) -> dict:
-    """One pass over every thread sent through Gmail. Returns counts for the dashboard."""
+def active(reviewer, hours: float) -> set:
+    """Threads with mail in the last few hours: the ones worth looking at every couple of seconds."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return {lid for lid, d in list(reviewer.book.data.items()) if d.get("status") == "sent" and max(
+        [(d.get("sent") or {}).get("at") or ""] + [m.get("at") or "" for m in d.get("inbox") or []]) >= since}
+
+
+def unread(reviewer) -> set:
+    return {lid for lid, d in list(reviewer.book.data.items())
+            if any(not m.get("fed") and not m.get("bounce") and m.get("text") for m in d.get("inbox") or [])}
+
+
+def check(gmail, reviewer, scheduler, log=print, only=None, pool=None) -> dict:
+    """One pass over the threads sent through Gmail (or just `only`). With a pool, answers are written in the
+    background, several prospects at once, so a slow answer never delays seeing the next reply."""
     me = (gmail.email or "").lower()
     found = fed = 0
     threads = [(lid, (d.get("sent") or {}).get("thread_id")) for lid, d in list(reviewer.book.data.items())
-               if d.get("status") == "sent" and (d.get("sent") or {}).get("thread_id")]
-    for lid, tid in threads:
-        msgs = gmail.thread(tid)
+               if d.get("status") == "sent" and (d.get("sent") or {}).get("thread_id")
+               and (only is None or lid in only)]
+    failed = []
+
+    def read_one(t):
+        try:
+            return gmail.thread(t[1])
+        except Exception as e:             # one deleted or broken thread must not silence the others
+            failed.append(e)
+            log(f"could not read the thread with {t[0]}: {type(e).__name__}: {str(e)[:150]}")
+
+    if pool and len(threads) > 1:
+        with ThreadPoolExecutor(8) as ex:
+            read = list(ex.map(read_one, threads))
+    else:
+        read = [read_one(t) for t in threads]
+    if threads and len(failed) == len(threads):
+        raise failed[0]                    # nothing could be read: Gmail itself is the problem
+    for (lid, tid), msgs in zip(threads, read):
+        if msgs is None:
+            continue
         with LOCK:
             d = reviewer.book.data[lid]
+            if (d.get("sent") or {}).get("thread_id") != tid:
+                continue                   # reset while Gmail was answering
             seen = set(d.get("gmail_seen") or [])
+            before = len(seen)
             for m in msgs:
                 if m["id"] in seen:
                     continue
@@ -43,14 +82,41 @@ def check(gmail, reviewer, scheduler, log=print) -> dict:
                 found += 1
                 if m["bounce"]:
                     d["bounced"] = True
-            d["gmail_seen"] = sorted(seen)
-            reviewer.book.save()
-        fed += feed(lid, reviewer, scheduler, log)
+            if len(seen) != before:
+                d["gmail_seen"] = sorted(seen)
+                reviewer.book.save()
+            waiting = any(not m["fed"] and not m["bounce"] and m["text"] for m in d.get("inbox") or [])
+        if not waiting:
+            continue
+        if pool:
+            pool.submit(feed_logged, lid, reviewer, scheduler, log)
+        else:
+            fed += feed(lid, reviewer, scheduler, log)
     return {"threads": len(threads), "new_replies": found, "fed": fed}
 
 
+def feed_logged(lid: str, reviewer, scheduler, log=print):
+    try:
+        feed(lid, reviewer, scheduler, log)
+    except Exception as e:                 # stays unread, so the next pass tries again
+        log(f"answering {lid} failed: {type(e).__name__}: {str(e)[:200]}")
+
+
 def feed(lid: str, reviewer, scheduler, log=print) -> int:
-    """Hand unread replies to the agent, oldest first, while it is ready to listen."""
+    """Hand unread replies to the agent, oldest first, while it is ready to listen. One worker per lead:
+    two passes can overlap, and the same reply must never be answered twice."""
+    with _guard:
+        if lid in ANSWERING:
+            return 0
+        ANSWERING.add(lid)
+    try:
+        return _feed(lid, reviewer, scheduler, log)
+    finally:
+        with _guard:
+            ANSWERING.discard(lid)
+
+
+def _feed(lid: str, reviewer, scheduler, log) -> int:
     n = 0
     while True:
         with LOCK:

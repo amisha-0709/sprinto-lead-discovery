@@ -201,8 +201,8 @@ class HubSpot:
         sent = draft.get("sent") or {}
         email = (sent.get("to") or "").strip().lower()
         found = ((lead.get("email") or {}).get("address") or "").strip().lower()
-        if found and email == config.DEMO_RECIPIENT:
-            email = found                          # Demo Day: one inbox for all, but each company keeps its own contact
+        if found and (email == config.DEMO_RECIPIENT or not email.endswith("@" + lid.lower())):
+            email = found          # a stand-in inbox (Demo Day, tests): each company still keeps its own contact
         if not email:
             return {}
         rec = self.db["leads"].setdefault(lid, {})

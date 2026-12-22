@@ -29,16 +29,23 @@ class Knowledge:
             c = None
         f, pages = self.fetcher or Fetcher(), []
         for u in self.urls:
-            p = f.get(u)
-            if p.ok:
-                cl = clean_html(p.html, p.final_url or u)
-                pages.append({"url": u, "title": cl.title, "text": cl.text[:MAX_CHARS_PER_PAGE]})
+            try:
+                p = f.get(u)
+                if p.ok:
+                    cl = clean_html(p.html, p.final_url or u)
+                    pages.append({"url": u, "title": cl.title, "text": cl.text[:MAX_CHARS_PER_PAGE]})
+            except Exception as e:      # the page is a bonus: the notes alone are enough to answer a prospect
+                print(f"knowledge page {u} skipped: {type(e).__name__}: {e}", flush=True)
         if pages or c is None:   # keep yesterday's copy if today's fetch failed
             try:
                 self.cache.write_text(json.dumps({"at": time.time(), "urls": self.urls, "pages": pages}))
             except OSError:
                 pass
             return pages
+        try:                     # and look again in an hour, not on every reply
+            self.cache.write_text(json.dumps({**c, "at": time.time() - REFRESH_SECONDS + 3600, "urls": self.urls}))
+        except OSError:
+            pass
         return c["pages"]
 
     def text(self) -> str:

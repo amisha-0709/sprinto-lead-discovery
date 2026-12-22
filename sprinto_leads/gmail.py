@@ -162,8 +162,17 @@ class Gmail:
         return self._access["token"]
 
     def _call(self, method: str, path: str, base: str = API, **kw) -> dict:
-        r = self.http.request(method, base + path, timeout=30,
-                              headers={"Authorization": f"Bearer {self._token()}"}, **kw)
+        for wait in (1, 2, None):
+            try:
+                r = self.http.request(method, base + path, timeout=30,
+                                      headers={"Authorization": f"Bearer {self._token()}"}, **kw)
+            except requests.RequestException as e:     # may have gone through: never sent again blind
+                raise GmailError("Google did not answer. The email may have gone out: check your Sent folder before trying again"
+                                 if path == "/messages/send" else f"cannot reach Google: {type(e).__name__}") from None
+            # Google answered "not now", so nothing happened: safe to ask again
+            if wait is None or r.status_code not in (429, 503):
+                break
+            time.sleep(wait)
         if r.status_code == 401:
             self._access["token"] = None
             raise GmailAuth("Gmail refused the access token: connect Gmail again")
@@ -194,7 +203,10 @@ class Gmail:
         msg.set_content(body)
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
         sent = self._call("POST", "/messages/send", json={"raw": raw, **({"threadId": thread_id} if thread_id else {})})
-        head = self._get(f"/messages/{sent['id']}", format="metadata", metadataHeaders="Message-ID")
+        try:
+            head = self._get(f"/messages/{sent['id']}", format="metadata", metadataHeaders="Message-ID")
+        except GmailError:                       # it is sent: a failed look-up must not read as "not sent"
+            head = {}
         mid = next((h["value"] for h in head.get("payload", {}).get("headers", []) if h["name"].lower() == "message-id"), None)
         return {"id": sent["id"], "thread_id": sent["threadId"], "message_id": mid, "from": frm}
 

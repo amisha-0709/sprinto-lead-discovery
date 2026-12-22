@@ -267,11 +267,45 @@ This is hybrid search in the structured plus keyword sense. It does not use sema
 
 Before/after examples are chosen the same way: same segment and rung first, then the most recent.
 
+## The Live page
+
+`/` opens `/dashboard/live.html`: one screen that updates by itself (it asks for changes every 1 to 2 seconds).
+
+- **Find 10 companies** runs a real search on recent funding news: ten
+  companies are researched six at a time, and each gets a verdict with its reason and sources. It makes no Hunter
+  calls, keeps its result in `live_search.json`, and never touches the saved leads or drafts. One search at a time,
+  12 a day (`LEADS_LIVE_SEARCHES_PER_DAY`).
+- **Ready to email** shows fits whose email Hunter verified. *Choose* sets which ones come first.
+- **To** starts as the contact's own address and can be edited. Sending to the contact's own address asks for a second
+  click, because it reaches a real person. An opt-out from an address you typed in stops that company only.
+- Conversations active in the last 3 hours are checked every 2 seconds (`LEADS_GMAIL_FAST_SECONDS`), and up to four
+  prospects are answered at the same time.
+- **Cost**: every model call is booked to the job it was made for (search, draft, reply, evals) in `costs.json`.
+
+## Company size
+
+Sprinto sells to companies with 50 to 200 employees. 40 to 250 is accepted, because website numbers are rounded and
+old. Anything clearly outside that is ruled out, and a size the site doesn't state is flagged, not punished.
+
+## Evals
+
+The case table is [docs/EVALS.md](docs/EVALS.md), generated from `sprinto_leads/eval_cases.json`. Each case has an input,
+the expected behaviour, an assertion and a severity: one failed Critical case means it does not ship.
+
+```
+python -m sprinto_leads evals            # everything, on the real model
+python -m sprinto_leads evals --code     # only the tool cases, no model needed
+python -m sprinto_leads evals --failed   # only last time's failures, on fresh wording
+```
+
+`POST /api/evals/run` does the same on the server and `GET /api/evals` returns the last report. Evals use in-memory
+stand-ins: they can't reach a mailbox, a calendar or Hunter.
+
 ## Demo Day settings
 
 - `LEADS_PUBLIC=1`: the dashboard opens with no login (the brief requires it). Anyone with the link can see
   the leads and press every button, so share the link only with the judges.
-- `LEADS_DEMO_RECIPIENT=<address>`: every email goes to that one inbox, whatever the To field says; the page
+- `LEADS_DEMO_RECIPIENT=<address>` (optional; leave it empty to type the address yourself): every email goes to that one inbox, whatever the To field says; the page
   shows the hard-coded address and the contact that was found. Opt-outs then count per company, not per
   address, so one "unsubscribe" in the shared inbox stops only that company; each company keeps its own
   HubSpot contact (the person found). Add the same address to `LEADS_TEST_EMAILS` to reset threads while
