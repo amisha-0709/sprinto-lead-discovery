@@ -27,7 +27,7 @@ MAIL_SCOPES = "https://www.googleapis.com/auth/gmail.send https://www.googleapis
 CAL_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 SCOPES = MAIL_SCOPES + " " + CAL_SCOPE
 BOUNCE = re.compile(r"mailer-daemon|postmaster|no-?reply", re.I)
-QUOTE_START = re.compile(r"^(On .{5,200}wrote:|-{2,} ?Original Message ?-{2,}|From: .+)$", re.I | re.M)
+QUOTE_START = re.compile(r"^(On [^\n]{5,200}(?:\r?\n[^\n]{0,120})?wrote:[ \t\r]*|-{2,} ?Original Message ?-{2,}|From: .+)$", re.I | re.M)
 
 
 class GmailError(Exception):

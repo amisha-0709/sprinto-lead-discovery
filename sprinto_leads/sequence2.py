@@ -142,7 +142,9 @@ ZONES = {"est": "-05:00", "edt": "-04:00", "cst": "-06:00", "cdt": "-05:00", "ms
          "sgt": "+08:00", "aest": "+10:00", "aedt": "+11:00", "et": "America/New_York", "ct": "America/Chicago",
          "mt": "America/Denver", "pt": "America/Los_Angeles"}
 _T = r"(\d{1,2})(?:[:.](\d\d))?\s*([ap]\.?m\.?)?"
-ZONED = re.compile(rf"(?:\b{_T}\s*(?:-|–|to|and|or)\s*)?\b{_T}\s*\(?({'|'.join(sorted(ZONES, key=len, reverse=True))})\b", re.I)
+ZONED = re.compile(rf"(?:\b{_T}\s*(?:-|–|to|and|or)\s*)?\b{_T}\s*\(?({'|'.join(sorted(ZONES, key=len, reverse=True))})\b(?!(?<=gmt|utc)\s*[+-]\s*\d)", re.I)
+BARE_ZONE = re.compile(r"\b(" + "|".join(z.upper() for z in ZONES if len(z) > 2) + r")\b(?!(?<=GMT|UTC)\s*[+-]\s*\d)")     # "I'm in CST"
+SPELLED = re.compile(r"\b(eastern|central|mountain|pacific)\s+(?:standard\s+|daylight\s+)?time\b", re.I)
 
 
 def zoned_times(text: str) -> list[list[tuple]]:
@@ -162,6 +164,41 @@ def zoned_times(text: str) -> list[list[tuple]]:
     return out
 
 
+def zone_info(z: str):
+    return ZoneInfo(ZONES[z]) if "/" in ZONES[z] else datetime.fromisoformat(f"2026-01-01T00:00:00{ZONES[z]}").tzinfo
+
+
+def their_zone(st: dict) -> str:
+    """The time zone they wrote last in this thread ("cst"), or "" when they never named one."""
+    for text in [st.get("last_reply") or ""] + [h["text"] for h in reversed(st.get("history") or []) if h.get("who") == "them"]:
+        said, bare, long = zoned_times(text), BARE_ZONE.search(text), SPELLED.search(text)
+        z = said[-1][-1][2] if said else bare.group(1).lower() if bare else long.group(1)[0].lower() + "t" if long else ""
+        if z:
+            return z
+    return ""
+
+
+def both(iso: str, z: str, theirs_first: bool = False) -> str:
+    """A time in our zone and in theirs, worked out by code: "Thu 24 Dec, 10:30 AM IST (Wed 23 Dec, 11:00 PM CST)"."""
+    ours = label(iso)
+    if not z:
+        return ours
+    t = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    us, them = t.astimezone(_tz()), t.astimezone(zone_info(z))
+    if us.utcoffset() == them.utcoffset():
+        return ours
+    theirs = them.strftime("%a %d %b, %I:%M %p").replace(" 0", " ") + " " + z.upper()
+    if theirs_first:
+        return f"{theirs} ({ours})"
+    return f"{ours} ({theirs if us.date() != them.date() else theirs.split(', ', 1)[1]})"
+
+
+def as_said(s: dict | None, st: dict) -> str:
+    """How an email names this slot or booking."""
+    s = s or {}
+    return both(s["start"], their_zone(st)) if s.get("start") else str(s.get("label") or "")
+
+
 def right_zone(asked: list, text: str) -> list:
     """The model names the day; when they wrote a time zone, code does the sums. A time that matches none of the clock
     times in their reply is worked out again from their own words, or dropped when that is not possible."""
@@ -171,8 +208,7 @@ def right_zone(asked: list, text: str) -> list:
     flat, out = [t for g in said for t in g], []
 
     def at(day, h, mi, z):
-        tz = ZoneInfo(ZONES[z]) if "/" in ZONES[z] else datetime.fromisoformat(f"2026-01-01T00:00:00{ZONES[z]}").tzinfo
-        return datetime.combine(day, time(h, mi), tz)
+        return datetime.combine(day, time(h, mi), zone_info(z))
 
     for n, t in enumerate(asked):
         try:
@@ -285,7 +321,7 @@ WRITE_GOALS = {
 
 
 def classify_prompt(st: State) -> str:
-    offered = [{"start": s["start"], "label": s["label"]} for s in st.get("times_proposed", [])]
+    offered = [{"start": s["start"], "label": as_said(s, st)} for s in st.get("times_proposed", [])]
     return f"""Today is {_now().astimezone(_tz()).strftime('%A %d %B %Y')} (time zone {config.TIMEZONE}).
 Times we offered so far: {json.dumps(offered) if offered else "none yet"}
 {booked_line(st)}
@@ -364,8 +400,8 @@ def not_allowed(body: str, st: State, knowledge: str) -> str:
     for m in MONEY.finditer(body):
         if m.group().strip(" .,").lower() not in ours.lower():
             return f"an amount we never gave ({m.group().strip(' .,')})"
-    shown = [asked_line(st), *(str((st.get(k) or {}).get("label") or "") for k in ("slot", "booking"))]
-    shown += [s.get("label") or "" for s in (st.get("candidates") or []) + (st.get("times_proposed") or [])]
+    shown = [asked_line(st), *(f"{(st.get(k) or {}).get('label') or ''} {as_said(st.get(k), st)}" for k in ("slot", "booking"))]
+    shown += [f"{s.get('label') or ''} {as_said(s, st)}" for s in (st.get("candidates") or []) + (st.get("times_proposed") or [])]
     known = " ".join([ours, *shown, str(st.get("company")), str(st.get("follow_up_at")), *(st.get("asked_times") or []),
                       *(h["text"] for h in st.get("history") or []), f"{config.MEETING_MINUTES} 27001 {_now().year} {_now().year + 1}"])
     have = {f.lstrip("0") for f in FIGURE.findall(known)} | {p.lstrip("0") for f in FIGURE.findall(known) for p in re.split(r"[.,]", f)}
@@ -389,17 +425,17 @@ def asked_line(st: State) -> str:
     out = []
     for t in st["asked_times"]:
         try:
-            out.append(label(t))
+            out.append(both(t, their_zone(st), theirs_first=True))
         except ValueError:
             pass
-    return (f"The time they asked for is {', '.join(out)} in our time zone, and it is not available. Say so in one short sentence, "
+    return (f"The time they asked for is {', '.join(out)}{'' if their_zone(st) else ' in our time zone'}, and it is not available. Say so in one short sentence, "
             "naming it exactly like that.\n\n") if out else ""
 
 
 def write_prompt(st: State, kind: str, knowledge: str, lessons: list[dict]) -> str:
     goal = WRITE_GOALS[kind].format(follow_up=st.get("follow_up_at") or "a later date",
-                                   slot=(st.get("slot") or {}).get("label") or (st.get("booking") or {}).get("label") or "")
-    times = "\n".join(f"- {s['label']}" for s in st.get("candidates") or [])
+                                   slot=as_said(st.get("slot"), st) or as_said(st.get("booking"), st))
+    times = "\n".join(f"- {as_said(s, st)}" for s in st.get("candidates") or [])
     convo = "\n".join(f"[{h['who'].upper()} {h['at'][:10]}] {h['text'][:1200]}" for h in (st.get("history") or [])[-6:])
     rules = "\n".join(f"- {l['rule']}" for l in lessons) or "- (none yet)"
     first = st.get("first_email") or {}
@@ -674,7 +710,11 @@ class Scheduler:
                     "log": _ev(f"the reply held {wrong}: handing off")}
         if not subject.lower().startswith("re:"):
             subject = f"Re: {st.get('subject') or subject}"
-        missing = [s["label"] for s in st.get("candidates") or [] if s["label"] not in body]
+        for s in [*(st.get("candidates") or []), st.get("slot") or {}, st.get("booking") or {}]:
+            plain, full = s.get("label") or "", as_said(s, st)
+            if plain and full not in body:         # it named the time in our zone only: add theirs
+                body = body.replace(plain, full, 1)
+        missing = [t for t in (as_said(s, st) for s in st.get("candidates") or []) if t not in body]
         if missing:                                # the times are facts: never let the model drop or reword one
             body = body.rstrip() + "\n\n" + "\n".join(missing)
         return {"draft": {"subject": subject, "body": body}, "log": _ev(f"wrote a {kind} reply")}

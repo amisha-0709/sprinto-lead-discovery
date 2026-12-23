@@ -1,6 +1,6 @@
 """The Critical failures of the 203-case eval run (23 Dec 2026), each kept fixed by a test."""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -306,3 +306,39 @@ def test_a_busy_gmail_is_asked_again_and_an_answer_is_never_lost(tmp_path, monke
     from sprinto_leads import live
     assert len(g.sent) == 2 and not v["outcome"] and v["pending"]["kind"] == "await_reply" and v["pending"]["follow_up_at"] == "2027-03-01"
     assert "could not be sent" not in live.reading(v, False)["did"]
+
+
+def test_times_are_given_in_our_zone_and_theirs(tmp_path):
+    z = sequence2.their_zone
+    assert z({"last_reply": "Can we do a meet at 3pm cst tmrw?"}) == "cst" and z({"last_reply": "Happy to talk. I'm on Pacific time."}) == "pt"
+    assert z({"last_reply": "First works", "history": [{"who": "them", "text": "I'm in CET"}, {"who": "us", "text": "2 PM EST"}]}) == "cet"
+    assert z({"last_reply": "What is the best time?"}) == "" == z({"last_reply": "3pm UTC+2 please"})
+    assert sequence2.both("2026-12-24T05:00:00Z", "cst") == "Thu 24 Dec, 10:30 AM IST (Wed 23 Dec, 11:00 PM CST)"
+    assert sequence2.both("2026-12-24T09:30:00Z", "cet") == "Thu 24 Dec, 3:00 PM IST (10:30 AM CET)"
+    assert sequence2.both("2026-12-24T05:00:00Z", "ist") == sequence2.both("2026-12-24T05:00:00Z", "") == "Thu 24 Dec, 10:30 AM IST"
+    free, sent = slots(), []
+    cal = FakeCal(free)
+    asked = (datetime.now(timezone.utc) + timedelta(days=3)).replace(hour=21, minute=0, second=0, microsecond=0).isoformat()
+
+    class Writer(Quiet):
+        def json(self, prompt, *a, **k):
+            self.prompts.append(prompt)
+            if "GOAL" not in prompt:
+                return self.answers.pop(0)
+            if "is booked" in prompt.split("Prospect:")[0]:
+                return {"subject": "Re", "body": "Confirmed for " + sequence2.label(free[0]["start"]) + "."}        # forgot their zone
+            return {"subject": "Re", "body": "That time is taken.\n" + prompt.split("if this list is empty):\n")[1].split("\n\n")[0]}
+    llm = Writer({"kind": "counter_proposes", "asked_times": [asked]}, {"kind": "confirms", "slot": free[0]["start"]})
+    s = sequence2.Scheduler(tmp_path, llm, calendar=cal, autopilot=lambda: True, mailer=lambda lid, to, sub, body: sent.append(body),
+                            booker=lambda *a, **k: {"event_id": "e1", "link": "x"})
+    s.reply("kestrel.test", "Can we do a meet at 3pm cst?", lead(), {"to": "neha@kestrel.test", "subject": "Kestrel", "body": "Hi"})
+    assert len(sent) == 1 and sent[0].count(" IST (") == sent[0].count(" CST)") == 3
+    assert "3:00 PM CST (" in next(p for p in llm.prompts if "GOAL" in p)
+    s.reply("kestrel.test", "The first one works.", lead(), {"to": "neha@kestrel.test", "subject": "Kestrel", "body": "Hi"})
+    assert sequence2.both(free[0]["start"], "cst") in sent[1] and s.view("kestrel.test")["meeting_status"] == "confirmed"
+
+
+def test_the_quote_line_is_cut_even_when_wrapped():
+    from sprinto_leads.gmail import strip_quoted
+    q = "On Wed, 23 Dec, 2026, 2:16\u202fpm AMISHA, <a@b.test>"
+    assert strip_quoted(f"3pm works?\r\n\r\n{q} wrote:\r\n\r\n> Hi") == strip_quoted(f"3pm works?\r\n\r\n{q}\r\nwrote:\r\n\r\n> Hi") == "3pm works?"
