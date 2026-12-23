@@ -324,7 +324,7 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
                          "meetings": len(meetings), "reply_seconds": round(median(t for _, t in times[-10:])) if times else None,
                          "search_cost": search.get("cost_usd"), "reply_cost": costs.get("per_reply"), "total_cost": costs.get("total"),
                          "cost_jobs": {k: {"calls": j["calls"], "usd": j["usd"]} for k, j in (costs.get("jobs") or {}).items()}},
-            "search": {k: search.get(k) for k in ("running", "step", "error", "seconds", "companies", "started_at")},
+            "search": {k: search.get(k) for k in ("running", "step", "error", "seconds", "companies", "started_at", "saved", "note")},
             "ready": cards, "talks": talks, "log": log[:80], "meetings": sorted(meetings, key=lambda m: m["start"] or ""),
             "disagreement": pts[-12:], "labels": list(SCALE), "review_at": REVIEW_AT,
             "readings": sorted(reads, key=lambda r: _epoch(r["at"]))[-12:],

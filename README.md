@@ -284,8 +284,9 @@ Before/after examples are chosen the same way: same segment and rung first, then
 
 - **Dashboard**: the totals so far, the next companies to email, and the action log. **Find new companies** runs a real
   search on recent funding news: ten companies (up to five more when fewer than three fit), six at a time, each with a verdict, its reason and sources. Companies
-  that are not on the list yet come first. It makes no Hunter calls, keeps its result in `live_search.json`, and never
-  touches the saved leads or drafts. One search at a time, 12 a day (`LEADS_LIVE_SEARCHES_PER_DAY`).
+  that are not on the list yet come first. The best three new ones that fit then get a contact and
+  work email (their site, then Hunter.io, two calls a company at most) and a first draft, and join the saved leads. Nothing
+  is sent. One search at a time, 12 a day (`LEADS_LIVE_SEARCHES_PER_DAY`), 12 Hunter calls a day (`LEADS_LIVE_HUNTER_PER_DAY`).
 - **Companies**: every researched company, with its score, evidence and email. **Conversations**: each thread and how
   the agent read it. **Metrics**: everything for Demo Day on one page. **Evals**: the case table, and a button to run it.
 - **Approve & send** is one click by a person.

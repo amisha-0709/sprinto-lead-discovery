@@ -534,7 +534,7 @@ function renderNew() {
   document.querySelectorAll("[data-find]").forEach((f) => { f.disabled = s.running || L.read_only; if (f.textContent !== txt) f.textContent = txt; });
   const fit = list.filter((c) => FIT(c.verdict)).length;
   put(box, `<div class="ph2"><h2>From recent funding news</h2>${s.running ? `<span class="prog"><i class="spin"></i>${esc(s.step || "Starting")}…</span>` : ""}<span class="pill">${list.length} of ${L.counters.target}</span>${list.length ? `<span class="pill good">${fit} fit</span>` : ""}</div>
-    ${s.error ? `<p class="er">${esc(s.error)}</p>` : ""}<div class="scroll" tabindex="0" aria-label="New companies">${list.map((c) => `<div class="rowx"><div><b class="co">${esc(c.company)}</b> &nbsp;${badge(c.verdict)}<div class="why">${esc(up(c.why))}</div>${srcLinks(c.sources)}</div>
+    ${s.error || s.note ? `<p class="er">${esc(s.error || s.note)}</p>` : ""}<div class="scroll" tabindex="0" aria-label="New companies">${list.map((c) => `<div class="rowx"><div><b class="co">${esc(c.company)}</b> &nbsp;${badge(c.verdict)}<div class="why">${esc(up(c.why))}</div>${srcLinks(c.sources)}</div>
       <span class="sc">${c.score ?? ""}</span>${have.has(c.id) ? '<span class="pill">On your list</span>' : '<span class="pill good">New</span>'}</div>`).join("") || (s.running ? '<p class="nil">The first companies appear in a few seconds.</p>' : "")}</div>`);
 }
 function renderLive() {
@@ -648,7 +648,7 @@ async function poll() {
     const r = await fetch("/api/live?rev=" + (L?.rev || ""), { signal: AbortSignal.timeout(8000) });
     if (r.status === 200) {
       L = await r.json(); renderLive();
-      const k = JSON.stringify([L.talks.map((t) => [t.id, t.status, t.said.length]), L.ready.map((c) => [c.id, c.draft.v]), L.autopilot, L.learning, L.disagreement.length, L.gmail]);
+      const k = JSON.stringify([L.talks.map((t) => [t.id, t.status, t.said.length]), L.ready.map((c) => [c.id, c.draft.v]), L.autopilot, L.learning, L.disagreement.length, L.gmail, L.search.saved]);
       if (KEY && k !== KEY) refresh(); KEY = k;
     } else if (r.status !== 204) throw new TypeError("server");
     if (FAILS > 2) flash("Connected again"); FAILS = 0; liveOk(true);

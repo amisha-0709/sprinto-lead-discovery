@@ -200,7 +200,7 @@ class SearchLLM(PageLLM):
         return super().json(prompt, system, model, max_tokens)
 
 
-def test_live_search_finds_ten_never_calls_hunter_and_leaves_the_leads_alone(tmp_path, monkeypatch):
+def test_live_search_finds_ten_and_without_a_list_to_save_to_never_calls_hunter(tmp_path, monkeypatch):
     names = [f"Acme{i:02d}" for i in range(14)]
     pages = {"https://feed.test": rss(names)}
     for i, n in enumerate(names):
@@ -453,3 +453,74 @@ def test_the_log_starts_with_what_was_done_before_the_first_email():
         ("B", "You edited the draft (12% changed)"), ("C", "You approved the draft"), ("D", "You rejected the draft"),
         ("", "Learned from your edits: Keep the ask short")]
     assert live.history({}, {}, [], []) == []
+
+
+class FakeHunter:
+    """Knows a CTO at every company; `down` answers as Hunter does without a key."""
+    made, down = [], ""
+
+    def __init__(self, max_calls=2):
+        self.calls, self.max_calls, self.disabled_reason = 0, max_calls, ""
+        FakeHunter.made.append(self)
+
+    def domain_people(self, domain):
+        from sprinto_leads.hunter import HunterUnavailable
+        self.calls += 1
+        if self.down:
+            raise HunterUnavailable(self.down)
+        return [{"name": "Ira Bose", "title": "CTO", "rung": 1, "rung_label": "CTO", "quote": "CTO", "source_url": "https://hunter.io", "source": "hunter",
+                 "hunter_email": f"ira@{domain}", "hunter_confidence": 99, "hunter_status": "valid"}]
+
+
+def found(n, score, verdict="review"):
+    return {**lead(n, score=score, verdict=verdict), "contact": None, "email": None, "article_text": "x"}
+
+
+def finish_search(s, leads):
+    s.s = {"id": "s1", "log": [], "companies": [], "saved": [], "note": "", "hunter": s.s.get("hunter", [])}
+    s.full = {l["domain"]: l for l in leads}
+    s._contacts()
+
+
+def test_the_search_looks_up_and_drafts_the_best_three_new_fits(tmp_path, monkeypatch):
+    monkeypatch.setattr(livesearch, "find_contact", lambda l, f, m: {"contact": None, "alternates": [], "email": None})
+    monkeypatch.setattr(FakeHunter, "made", [])
+    (tmp_path / "leads.json").write_text(json.dumps({"leads": [lead("known")]}))
+    got = []
+    s = livesearch.LiveSearch(tmp_path, None, fetcher=lambda: None, hunter=FakeHunter, save=lambda l: got.append(l) or True)
+    new = [found("known", 99), found("out", 90, "disqualified"), found("a", 80), found("b", 70), found("c", 60), found("d", 55)]
+    finish_search(s, new)
+    assert {l["domain"] for l in got} == {"a.test", "b.test", "c.test"} == set(s.s["saved"]) and len(s.s["hunter"]) == 3
+    assert all(l["email"]["address"] == f"ira@{l['domain']}" and l["email"]["verified"] and "article_text" not in l for l in got)
+    assert any("verified by Hunter" in e["msg"] for e in s.s["log"]) and "hunter" not in s.state()
+    monkeypatch.setattr(FakeHunter, "down", "Hunter key missing")               # said plainly, and tried again next time
+    got.clear()
+    finish_search(s, [found("e", 80)])
+    assert not got and "Hunter key missing" in s.s["note"]
+    s.s["hunter"] = [time.time()] * livesearch.HUNTER_PER_DAY
+    made = len(FakeHunter.made)
+    finish_search(s, [found("f", 80)])
+    assert not got and len(FakeHunter.made) == made and "used up" in s.s["note"]
+
+
+def test_a_found_company_joins_the_list_with_a_draft_and_nothing_is_sent(tmp_path, monkeypatch):
+    from tests.test_server import call
+    google, box = FakeGoogle(), {}
+    monkeypatch.setattr(server, "Gmail", lambda d: Gmail(d, http=google))
+    Gmail(tmp_path, http=google).finish("code", "https://x.test/cb")
+    monkeypatch.setattr(server, "LiveSearch", lambda *a, **k: box.setdefault("s", livesearch.LiveSearch(*a, **{**k, "hunter": FakeHunter, "fetcher": lambda: None})))
+    monkeypatch.setattr(livesearch, "find_contact", lambda l, f, m: {"contact": None, "alternates": [], "email": None})
+    monkeypatch.setattr("sprinto_leads.review.write_draft", lambda *a, **k: {"subject": "Newco", "body": "Hi Ira", "lessons_version": 0, "personalization": 60})
+    (tmp_path / "leads.json").write_text(json.dumps({"leads": [lead("alpha"), lead("beta")]}))
+    (tmp_path / "drafts.json").write_text(json.dumps({"alpha.test": draft(), "beta.test": draft()}))
+    threading.Thread(target=server.serve, args=(8798, tmp_path, AgentLLM()), daemon=True).start()
+    time.sleep(0.5)
+    before = call(8798, "/api/state")[1]
+    finish_search(box["s"], [found("newco", 65), found("other", 60)])
+    s = call(8798, "/api/live")[1]
+    assert {c["id"] for c in s["ready"]} == {"newco.test", "other.test", "alpha.test", "beta.test"}
+    new = next(c for c in s["ready"] if c["id"] == "newco.test")
+    assert new["to"] == "ira@newco.test" and new["draft"]["body"] == "Hi Ira" and not google.sent
+    after = call(8798, "/api/state")[1]
+    assert len(after["run"]["leads"]) == len(before["run"]["leads"]) + 2 and after["drafts"]["alpha.test"] == before["drafts"]["alpha.test"]
+    assert len(json.loads((tmp_path / "leads.json").read_text())["leads"]) == 4 and after["drafts"]["newco.test"]["status"] == "pending"

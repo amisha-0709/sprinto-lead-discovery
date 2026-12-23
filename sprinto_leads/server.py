@@ -17,8 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config, evals, inbox, suite
-from .costs import Ledger
-from .live import Picks, ready, snapshot
+from .costs import Ledger, job
+from .live import Picks, ready, snapshot, unsure
 from .livesearch import LiveSearch
 from .hubspot import HubSpot, status_of
 from .gmail import Gmail, GmailAuth, GmailError, SlotClash
@@ -31,10 +31,14 @@ from .research import recheck
 from .contacts import without_guess
 from .safety import check_email
 from .fresh import start_over
-from .review import REPLY_STATUS, Reviewer
+from .review import REPLY_STATUS, Reviewer, draft_pending
 from .second import SecondReader
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def by_rank(l: dict) -> tuple:
+    return ORDER.get(l["verdict"], 9), -((l.get("score") or {}).get("total") or 0)
 
 
 def load(data_dir: Path):
@@ -42,8 +46,7 @@ def load(data_dir: Path):
     if live.exists():
         run = json.loads(live.read_text())
         # a run saved before a rule changed is shown under today's rules; the file itself is never rewritten
-        run["leads"] = sorted((without_guess(recheck(l)) for l in run["leads"]),
-                              key=lambda l: (ORDER.get(l["verdict"], 9), -((l.get("score") or {}).get("total") or 0)))
+        run["leads"] = sorted((without_guess(recheck(l)) for l in run["leads"]), key=by_rank)
         return run, data_dir, False
     demo = ROOT / "examples"
     return json.loads((demo / "demo_leads.json").read_text()), demo, True
@@ -216,7 +219,35 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 cur["reviewer"].first = picks.get
             return cur["run"], cur["reviewer"]
 
-    picks, search = Picks(data_dir / "live_picks.json"), LiveSearch(data_dir, llm, ledger)
+    def add_lead(lead: dict) -> bool:
+        """A company the search found: draft its first email, then put it on the list and at the top of the Live page.
+        The running reviewer and its threads stay as they are. True when there is a draft to review."""
+        _, rv = current()
+        lid = lead["domain"]
+        if rv.read_only or rv.lead(lid):
+            return False
+        lead = without_guess(recheck(lead))
+        with job("draft"):
+            draft_pending([lead], rv.book, rv.store, llm, only=lid, blocked=rv.blocked)
+        with lock:
+            if rv is not cur["reviewer"] or rv.lead(lid):        # a new run came in meanwhile
+                return False
+            saved = json.loads(live.read_text())
+            saved["leads"].append(lead)
+            tmp = live.with_suffix(".tmp")
+            tmp.write_text(json.dumps(saved, indent=1, default=str))
+            tmp.replace(live)
+            cur["mtime"] = live.stat().st_mtime
+            leads = cur["run"]["leads"]                          # the same list the reviewer holds: changed in place
+            leads[:] = sorted(leads + [lead], key=by_rank)
+            if ready([lead], rv.book.data, suppressed.has) and not unsure(lead):
+                can = ready(leads, rv.book.data, suppressed.has)
+                still = [l["domain"] for l in can]
+                shown = [i for i in picks.get() if i in still] or [l["domain"] for l in can if not unsure(l)][:3]
+                picks.set([lid] + shown, set(still))           # it joins what the page shows now
+        return bool(rv.book.latest(lid))
+
+    picks, search = Picks(data_dir / "live_picks.json"), LiveSearch(data_dir, llm, ledger, save=lambda lead: add_lead(lead))
     run, reviewer = current()
     demo = cur["demo"]
     gmail = Gmail(data_dir)
