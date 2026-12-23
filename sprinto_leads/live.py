@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from statistics import median
 
+from .review import contacted
 from . import config, inbox
 from .feedback import LOCK, series
 from .second import GROUP, REVIEW_AT, SCALE
@@ -182,7 +183,8 @@ def ready(leads: list, drafts: dict, blocked) -> list[dict]:
     """Companies that can be emailed now: a fit, a draft, an email address Hunter verified, not contacted yet."""
     return [l for l in leads if l.get("verdict") in FITS and (l.get("email") or {}).get("verified") is True
             and (drafts.get(l["domain"]) or {}).get("status") in ("pending", "approved", "edited")
-            and (drafts.get(l["domain"]) or {}).get("versions") and not blocked(l["email"]["address"], l["domain"])]
+            and (drafts.get(l["domain"]) or {}).get("versions") and not blocked(l["email"]["address"], l["domain"])
+            and not contacted(l["domain"], l["email"]["address"], leads, drafts)]
 
 
 class Picks:

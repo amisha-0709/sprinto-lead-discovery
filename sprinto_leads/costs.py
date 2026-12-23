@@ -30,9 +30,16 @@ class Ledger:
         except (OSError, ValueError):
             self.data = {"since": datetime.now(timezone.utc).isoformat(timespec="seconds"), "jobs": {}}
 
+    def today(self) -> dict:
+        """Money and calls since midnight UTC, whatever the job: what the daily limit looks at."""
+        d, day = self.data.get("today") or {}, datetime.now(timezone.utc).date().isoformat()
+        return d if d.get("day") == day else {"day": day, "usd": 0.0, "calls": 0}
+
     def add(self, usd: float):
         name, ref = JOB.get()
         with self._lock:
+            t = self.today()
+            self.data["today"] = {**t, "usd": t["usd"] + usd, "calls": t["calls"] + 1}
             j = self.data["jobs"].setdefault(name, {"calls": 0, "usd": 0.0, "refs": {}})
             j["calls"] += 1
             j["usd"] += usd

@@ -127,6 +127,15 @@ PATTERNS = {
 }
 
 
+NOT_FOUND = {"address": None, "confidence": "none", "method": "no address found: look it up by hand", "alternatives": []}
+
+
+def without_guess(lead: dict) -> dict:
+    """Runs saved before 23 Dec 2026 could hold an address guessed from the person's name: it is not shown or used."""
+    e = lead.get("email") or {}
+    return {**lead, "email": dict(NOT_FOUND)} if str(e.get("method") or "").startswith("unverified guess") else lead
+
+
 def email_for(person: dict, site_emails: list, domain: str, people: list) -> dict:
     f, l = parts(person["name"])
     if not f or not l:
@@ -144,9 +153,7 @@ def email_for(person: dict, site_emails: list, domain: str, people: list) -> dic
                 if local == fn(pf, pl) and pat != "last":
                     return {"address": f"{PATTERNS[pat](f, l)}@{domain}", "confidence": "medium",
                             "method": f"pattern '{pat}' learned from {e} on the site", "alternatives": []}
-    guesses = [f"{PATTERNS[p](f, l)}@{domain}" for p in ("first", "first.last", "firstlast", "flast")]
-    return {"address": guesses[0], "confidence": "low", "method": "unverified guess (most common startup pattern)",
-            "alternatives": guesses[1:], "role_inbox": role_inbox(site_emails).get("address")}
+    return {**NOT_FOUND, "role_inbox": role_inbox(site_emails).get("address")}      # never made up from the name
 
 
 def role_inbox(site_emails: list) -> dict:

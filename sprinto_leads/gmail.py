@@ -222,6 +222,21 @@ class Gmail:
                         "bounce": bool(BOUNCE.search(addr))})
         return sorted(out, key=lambda x: x["at"])
 
+    def went_out(self, thread_id: str, body: str, since: float) -> bool:
+        """Is this email already in the thread? Asked after a crash, so nothing is sent twice."""
+        flat = lambda t: " ".join((t or "").split())[:80]
+        return any(m["from"] == self.email.lower() and m["at"] >= since - 60 and flat(m["text"]) == flat(strip_quoted(body))
+                   for m in self.thread(thread_id))
+
+    def find_sent(self, to: str, subject: str, since: float) -> dict | None:
+        """A first email that left just before a crash: found in the Sent folder by address, subject and time."""
+        for m in self._get("/messages", q=f"in:sent to:{to} after:{int(since) - 60}", maxResults=20).get("messages", []):
+            got = self._get(f"/messages/{m['id']}", format="metadata", metadataHeaders=["Subject", "Message-ID"])
+            h = {x["name"].lower(): x["value"] for x in got.get("payload", {}).get("headers", [])}
+            if h.get("subject", "").strip() == subject.strip():
+                return {"id": m["id"], "thread_id": m.get("threadId") or got.get("threadId"), "message_id": h.get("message-id")}
+        return None
+
     def bounces(self, since: float) -> list[dict]:
         """Delivery failures (mailer-daemon / postmaster) received since `since` (epoch seconds), any thread.
         A calendar invite that bounces lands here, not in the prospect's thread."""
@@ -250,6 +265,10 @@ class Gmail:
             "timeMin": (start - pad).isoformat(), "timeMax": (end + pad).isoformat(), "singleEvents": "true"})
         clash = [e for e in busy.get("items", []) if e.get("status") != "cancelled"
                  and e.get("transparency") != "transparent" and "dateTime" in (e.get("start") or {})]
+        for e in clash:                              # booked a moment ago, then the server stopped before writing it down
+            if e.get("summary") == title and datetime.fromisoformat(e["start"]["dateTime"].replace("Z", "+00:00")) == start \
+                    and attendee.lower() in [str(a.get("email")).lower() for a in e.get("attendees") or []]:
+                return {"event_id": e.get("id"), "link": e.get("htmlLink"), "meet": e.get("hangoutLink")}
         if clash:
             raise SlotClash(f"{len(clash)} event(s) within {buffer_minutes} min of that time")
         ev = self._call("POST", "/events", base=CAL,

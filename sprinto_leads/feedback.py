@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config
+from .safety import poisoned, scrub
 
 LOCK = threading.RLock()
 
@@ -108,8 +109,9 @@ class Store:
             from .pgstore import PgBackend, import_file
             self.db = PgBackend(url)
             self.data = self.db.load() or import_file(self.db, path) or {"version": 0, "records": [], "lessons": []}
-            return
-        self.data = json.loads(path.read_text()) if path.exists() else {"version": 0, "records": [], "lessons": []}
+        else:
+            self.data = json.loads(path.read_text()) if path.exists() else {"version": 0, "records": [], "lessons": []}
+        self.data["records"] = [self._clean(r) for r in self.data["records"]]
 
     @property
     def where(self) -> str:
@@ -130,15 +132,20 @@ class Store:
     def version(self) -> int:
         return self.data["version"]
 
+    @staticmethod
+    def _clean(rec: dict) -> dict:
+        """A key or phone number pasted into an email is never kept here, nor shown to the model later."""
+        return {**rec, **{k: scrub(rec[k]) for k in ("before", "after", "reason") if rec.get(k)}}
+
     def add_record(self, rec: dict) -> dict:
-        rec = {"id": uuid.uuid4().hex[:10], "at": datetime.now(timezone.utc).isoformat(), **rec}
+        rec = self._clean({"id": uuid.uuid4().hex[:10], "at": datetime.now(timezone.utc).isoformat(), **rec})
         self.data["records"].append(rec)
         self.save()
         return rec
 
     # --- retrieve ---------------------------------------------------------------
     def top_lessons(self) -> list[dict]:
-        ls = sorted(self.data["lessons"], key=lambda l: (l["support"], l["updated"]), reverse=True)
+        ls = sorted((l for l in self.data["lessons"] if not poisoned(l["rule"])), key=lambda l: (l["support"], l["updated"]), reverse=True)
         return ls[: config.LESSONS_IN_PROMPT]
 
     def lessons_for(self, lead: dict) -> list[dict]:
@@ -150,7 +157,7 @@ class Store:
                  against the lead's context + support. No semantic embeddings: this deployment has no
                  embedding API, so 'hybrid' here means structured + lexical.
         Floor:   a lesson below RETRIEVAL_FLOOR is left out even if fewer than 5 remain."""
-        lessons = self.data["lessons"]
+        lessons = [l for l in self.data["lessons"] if not poisoned(l["rule"])]
         if not lessons:
             return []
         recs = {r["id"]: r for r in self.data["records"]}
@@ -176,7 +183,8 @@ class Store:
     def examples_for(self, lead: dict) -> list[dict]:
         """Before/after pairs from edited reviews; same segment and rung first, then most recent."""
         rung, seg = (lead.get("contact") or {}).get("rung"), segment_of(lead)
-        edited = [r for r in self.data["records"] if r["action"] == "edit"]
+        edited = [r for r in self.data["records"] if r["action"] == "edit" and not any(
+            poisoned(f"{(r.get(k) or {}).get('subject') or ''}\n{(r.get(k) or {}).get('body') or ''}") for k in ("before", "after"))]
         edited.sort(key=lambda r: ((r.get("segment") or band(r.get("round"))) == seg, r.get("rung") == rung, r["at"]), reverse=True)
         return edited[: config.EXAMPLES_IN_PROMPT]
 
@@ -218,7 +226,7 @@ class Store:
                         l["from"].append(rec["id"])
             for n in (res.get("new") or [])[:3]:
                 rule = str(n.get("rule") or "").strip()
-                if not rule:
+                if not rule or poisoned(rule):
                     continue
                 l = {"id": uuid.uuid4().hex[:8], "rule": rule, "part": n.get("part") or "body", "support": 1,
                      "created": now, "updated": now, "from": [rec["id"]]}

@@ -44,6 +44,10 @@ set_provider(os.environ.get("LEADS_LLM_PROVIDER") or ("anthropic" if ANTHROPIC_K
              "gemini" if GEMINI_KEY != "set-by-proxy" else "openrouter"))
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00)}
 
+# The circuit breaker: past either limit no model is called until the next day (UTC), and the Growth Lead is told.
+MAX_USD_PER_DAY = float(os.environ.get("LEADS_MAX_USD_PER_DAY", "3"))
+MAX_CALLS_PER_DAY = int(os.environ.get("LEADS_MAX_CALLS_PER_DAY", "4000"))
+
 # --- Discovery (Rubric 1) -----------------------------------------------------
 # RSS feeds of funding news. Google News RSS search is NOT used: its robots.txt disallows /rss/search
 # for all bots (and names Claude's crawlers), and this agent respects robots.txt. FinSMEs is not used

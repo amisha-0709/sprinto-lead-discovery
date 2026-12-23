@@ -274,7 +274,9 @@ def test_live_page_over_http(tmp_path, monkeypatch):
         if s["talks"] and s["talks"][0]["status"] == "stopped":
             break
         time.sleep(0.2)
-    assert s["talks"][0]["status"] == "stopped" and s["talks"][0]["to"] == "judge@demo.test" and len(google.sent) == 1
+    assert s["talks"][0]["status"] == "stopped" and s["talks"][0]["to"] == "judge@demo.test"
+    out = [m["msg"]["To"] for m in google.sent]           # them once, and one note to the Growth Lead's own inbox
+    assert out[0] == "judge@demo.test" and "judge@demo.test" not in out[1:] and len(out) <= 2
     assert call(port, "/api/live/send", {**mail, "lead_id": "beta.test"})[0] == 200    # the shared inbox is not blocked
     assert call(port, "/api/live/picks", {"ids": ["beta.test"]})[0] == 400             # already emailed
 

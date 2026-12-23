@@ -36,6 +36,7 @@ from . import config
 from .calendly import CalendarTimeout, CalendarUnavailable, Calendly, with_retries
 from .costs import job
 from .feedback import LOCK
+from .safety import blank
 
 REPLY_KINDS = ("interested", "confirms", "counter_proposes", "question", "maybe", "not_interested",
                "opt_out", "out_of_office", "needs_human", "ack", "unclear")
@@ -134,6 +135,56 @@ def due_at(since: datetime, days: int | None = None) -> datetime:
     while t.weekday() >= 5:
         t = (t + timedelta(days=1)).replace(hour=h0, minute=0, second=0, microsecond=0)
     return t
+
+
+ZONES = {"est": "-05:00", "edt": "-04:00", "cst": "-06:00", "cdt": "-05:00", "mst": "-07:00", "mdt": "-06:00", "pst": "-08:00",
+         "pdt": "-07:00", "gmt": "+00:00", "utc": "+00:00", "bst": "+01:00", "cet": "+01:00", "cest": "+02:00", "ist": "+05:30",
+         "sgt": "+08:00", "aest": "+10:00", "aedt": "+11:00", "et": "America/New_York", "ct": "America/Chicago",
+         "mt": "America/Denver", "pt": "America/Los_Angeles"}
+_T = r"(\d{1,2})(?:[:.](\d\d))?\s*([ap]\.?m\.?)?"
+ZONED = re.compile(rf"(?:\b{_T}\s*(?:-|–|to|and|or)\s*)?\b{_T}\s*\(?({'|'.join(sorted(ZONES, key=len, reverse=True))})\b", re.I)
+
+
+def zoned_times(text: str) -> list[list[tuple]]:
+    """Clock times written with a time zone ("9:30 AM EST", "9-11 am ET"): [[(hour, minute, zone), ...], ...], one list
+    per mention, its own time last."""
+    out = []
+    for m in ZONED.finditer(text or ""):
+        z, got = m.group(7).lower(), []
+        if not (m.group(5) or m.group(6)):         # "2 PT", "10 et al": a bare number is not a time
+            continue
+        for h, mi, ap in ((m.group(1), m.group(2), m.group(3) or m.group(6)), (m.group(4), m.group(5), m.group(6))):
+            if h and int(h) < 24 and int(mi or 0) < 60:
+                h = int(h) % 12 + 12 * (ap.lower()[0] == "p") if ap else int(h)
+                got.append((h, int(mi or 0), z))
+        if got:
+            out.append(got)
+    return out
+
+
+def right_zone(asked: list, text: str) -> list:
+    """The model names the day; when they wrote a time zone, code does the sums. A time that matches none of the clock
+    times in their reply is worked out again from their own words, or dropped when that is not possible."""
+    said = zoned_times(text)
+    if not said:
+        return asked
+    flat, out = [t for g in said for t in g], []
+
+    def at(day, h, mi, z):
+        tz = ZoneInfo(ZONES[z]) if "/" in ZONES[z] else datetime.fromisoformat(f"2026-01-01T00:00:00{ZONES[z]}").tzinfo
+        return datetime.combine(day, time(h, mi), tz)
+
+    for n, t in enumerate(asked):
+        try:
+            got = datetime.fromisoformat(str(t).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        near = [at(got.date() + timedelta(days=k), *c) for c in flat for k in (-1, 0, 1)]
+        if got.tzinfo and got in near:
+            out.append(t)
+        elif len(said) == len(asked):
+            out.append(at(got.date(), *said[n][-1]).isoformat())
+    return out
 
 
 def _iso_date(s) -> str | None:
@@ -303,12 +354,14 @@ def not_allowed(body: str, st: State, knowledge: str) -> str:
     and no figure that is not in the facts, the thread or the times on offer. Returns what is wrong, or ""."""
     if LINK.search(body):
         return "a link"
+    if blank(body):
+        return f"a blank to fill in ({blank(body)})"
     first = st.get("first_email") or {}
     ours = " ".join([knowledge, str(first.get("subject")), str(first.get("body")), *(st.get("facts") or [])])
     for m in MONEY.finditer(body):
         if m.group().strip(" .,").lower() not in ours.lower():
             return f"an amount we never gave ({m.group().strip(' .,')})"
-    shown = [str((st.get(k) or {}).get("label") or "") for k in ("slot", "booking")]
+    shown = [asked_line(st), *(str((st.get(k) or {}).get("label") or "") for k in ("slot", "booking"))]
     shown += [s.get("label") or "" for s in (st.get("candidates") or []) + (st.get("times_proposed") or [])]
     known = " ".join([ours, *shown, str(st.get("company")), str(st.get("follow_up_at")), *(st.get("asked_times") or []),
                       *(h["text"] for h in st.get("history") or []), f"{config.MEETING_MINUTES} 27001 {_now().year} {_now().year + 1}"])
@@ -324,6 +377,20 @@ def unused_facts(lead: dict, email: dict) -> list[str]:
     facts = facts_for(lead)
     used = personalization(f"{email.get('subject') or ''} {email.get('body') or ''}", facts)["facts_used"]
     return [f["fact"][:300] for f in facts if f["key"] not in used]
+
+
+def asked_line(st: State) -> str:
+    """Their time in our time zone, worked out by code, when it cannot be had and other times are offered."""
+    if not st.get("asked_times") or not st.get("candidates"):
+        return ""
+    out = []
+    for t in st["asked_times"]:
+        try:
+            out.append(label(t))
+        except ValueError:
+            pass
+    return (f"The time they asked for is {', '.join(out)} in our time zone, and it is not available. Say so in one short sentence, "
+            "naming it exactly like that.\n\n") if out else ""
 
 
 def write_prompt(st: State, kind: str, knowledge: str, lessons: list[dict]) -> str:
@@ -348,7 +415,7 @@ The thread so far, oldest first:
 {convo}
 >>>
 
-{new_facts(st, kind)}Times to offer (copy exactly, one per line; offer none if this list is empty):
+{new_facts(st, kind)}{asked_line(st)}Times to offer (copy exactly, one per line; offer none if this list is empty):
 {times or '(none)'}
 
 FACTS you may use about Sprinto and the call (nothing else):
@@ -377,12 +444,13 @@ class Scheduler:
                  autopilot: Callable[[], bool] = lambda: False, knowledge: Callable[[], str] = lambda: "",
                  lessons: Callable[[], list] = lambda: [], suppress: Callable[[str, str], None] = lambda e, w: None,
                  mover: Callable | None = None, canceller: Callable | None = None,
-                 notify: Callable = lambda st, reason: None):
+                 notify: Callable = lambda st, reason: None, went_out: Callable | None = None):
         self.data_dir, self.llm = data_dir, llm
         self.cal = calendar if calendar is not None else Calendly()
         self.mailer, self.booker, self.autopilot = mailer, booker, autopilot
         self.knowledge, self.lessons, self.suppress = knowledge, lessons, suppress
         self.mover, self.canceller, self.notify = mover, canceller, notify
+        self.went_out, self._tries = went_out, {}     # after a crash: did that email leave? (asked of Gmail)
         self.crm_path = data_dir / "crm.json"
         self.sent_path = data_dir / "sequence2_sent.json"
         self._locks: dict[str, threading.RLock] = {}    # one per lead: prospects are answered in parallel
@@ -435,7 +503,7 @@ class Scheduler:
             status = "maybe"                       # "who gave you my email?" is not interest
         out = {"reply_kind": kind, "reply_note": str(res.get("note") or "")[:300], "reply_status": status,
                "reply_quote": exact_words(res.get("quote"), st.get("last_reply") or ""),
-               "asked_times": [t for t in (res.get("asked_times") or []) if isinstance(t, str)][:3],
+               "asked_times": right_zone([t for t in (res.get("asked_times") or []) if isinstance(t, str)][:3], st.get("last_reply") or ""),
                "questions": [str(q)[:300] for q in (res.get("questions") or []) if q][:5],
                "language": str(res.get("language") or st.get("language") or "English")[:30], "slot": {}}
         when = _iso_date(res.get("follow_up_date"))
@@ -531,6 +599,10 @@ class Scheduler:
 
     def suppress_node(self, st: State) -> dict:
         self.suppress(st.get("contact_email") or "", st.get("lead_id") or "")
+        try:                                       # she should know someone asked, and in what words
+            self.notify({**st, "outcome": "opted_out"}, st.get("reply_note") or "they asked not to be emailed")
+        except Exception:
+            pass
         return {"outcome": "opted_out", "log": _ev("asked not to be emailed: on the do-not-contact list, no reply sent")}
 
     def plan_close(self, st: State) -> dict:
@@ -615,7 +687,20 @@ class Scheduler:
         draft, by = st["draft"], "the agent"
         if self._auto("mail"):
             key = f"{st['lead_id']}:mail:{seq}"
-            if not self._done(key):
+            was = self._done(key)
+            if (was or {}).get("sending"):         # the server stopped in the middle of this send: look, never send blind
+                try:
+                    left = self.went_out(st["lead_id"], draft["body"], was["sending"]) if self.went_out else None
+                except Exception:
+                    left = None
+                if left is None:
+                    return {"handoff_reason": "the server stopped while this answer was going out: check your Sent folder",
+                            "log": _ev("restarted in the middle of a send: handing off")}
+                was = {"at": was["sending"]} if left else None
+                if was:
+                    self._mark(key, was)
+            if not was:
+                self._mark(key, {"sending": _now().isoformat()})
                 try:
                     self.mailer(st["lead_id"], st["contact_email"], draft["subject"], draft["body"])
                 except Exception as e:             # a send that failed is not retried blind: a person looks
@@ -802,6 +887,33 @@ class Scheduler:
             for i in t.interrupts:
                 return i.value
         return None
+
+    def recover(self, lid: str) -> bool:
+        """Carry on a thread that stopped half way (a crash or a restart): it has steps left but waits for nobody.
+        After three failed tries it goes to the Growth Lead instead."""
+        lock = self._lock(lid)
+        if not lock.acquire(blocking=False):       # it is being answered right now: nothing is wrong
+            return False
+        try:
+            if not self.graph.get_state(self._cfg(lid)).next or self.pending(lid):
+                return False
+            n = self._tries[lid] = self._tries.get(lid, 0) + 1
+            if n > 4:
+                return False
+            if n == 4:
+                self.graph.update_state(self._cfg(lid), {"handoff_reason": "the agent stopped half way and could not carry on",
+                                                         "log": _ev("could not carry on: handing off")}, as_node="write_reply")
+            with job("reply", lid):
+                self.graph.invoke(None, self._cfg(lid))
+            self._tries.pop(lid, None)
+            return True
+        finally:
+            lock.release()
+
+    def heard(self, lid: str, text: str) -> bool:
+        """Is this the reply the thread already took in last?"""
+        them = [h["text"] for h in self.view(lid).get("history") or [] if h["who"] == "them"]
+        return bool(them) and them[-1].strip() == (text or "").strip()[:8000].strip()
 
     def started(self, lid: str) -> bool:
         return bool(self.graph.get_state(self._cfg(lid)).values)

@@ -15,6 +15,8 @@ from . import config
 from .costs import job
 from .drafts import write_draft
 from .feedback import LOCK, Store, disagreement, sectors_of, segment_of, series
+from .safety import check_email
+from .suppress import Suppression
 
 EMAIL_RE = re.compile(r"[^@\s<>,;\"]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}")
 
@@ -45,10 +47,28 @@ class DraftBook:
 
 
 def draftable(lead: dict) -> bool:
-    return lead.get("verdict") in REVIEWABLE and bool(lead.get("contact"))
+    """A fit, with a person to write to. No address found = no draft: she looks it up first."""
+    return (lead.get("verdict") in REVIEWABLE and bool(lead.get("contact"))
+            and ("address" not in (lead.get("email") or {}) or bool(lead["email"]["address"])))
 
 
-def draft_pending(leads: list[dict], book: DraftBook, store: Store, llm, log=print, only: str | None = None) -> int:
+def address_of(lead: dict | None) -> str:
+    return (((lead or {}).get("email") or {}).get("address") or "").strip().lower()
+
+
+def contacted(lid: str, to: str, leads: list[dict], drafts: dict) -> str:
+    """The company under which this same person was already emailed, or "". An inbox typed in place of the contacts'
+    own addresses (a demo inbox) belongs to no company here, so it may be used for several."""
+    to, by = (to or "").strip().lower(), {l.get("domain"): l for l in leads}
+    for other, d in list(drafts.items()):
+        if to and other != lid and d.get("status") == "sent" and ((d.get("sent") or {}).get("to") or "").lower() == to \
+                and to in (address_of(by.get(lid)), address_of(by.get(other))):
+            return f"{(by.get(other) or {}).get('company') or other} on {((d['sent'].get('at')) or '')[:10]}"
+    return ""
+
+
+def draft_pending(leads: list[dict], book: DraftBook, store: Store, llm, log=print, only: str | None = None,
+                  blocked=lambda email, lid: False) -> int:
     """(Re)draft every unreviewed lead whose draft predates the newest lessons."""
     made = 0
     for lead in leads:
@@ -58,6 +78,8 @@ def draft_pending(leads: list[dict], book: DraftBook, store: Store, llm, log=pri
         d = book.data.get(lid)
         if d and d["status"] != "pending":
             continue
+        if blocked(address_of(lead), lid) or contacted(lid, address_of(lead), leads, book.data):
+            continue   # asked not to be emailed, or already written to under another company name: no draft at all
         last = book.latest(lid)
         to = (lead.get("contact") or {}).get("name")
         if last and last["lessons_version"] >= store.version and last.get("contact") == to and not only:
@@ -84,6 +106,7 @@ class Reviewer:
         self.leads, self.llm, self.read_only = leads, llm, read_only
         self.book = DraftBook(data_dir / "drafts.json")
         self.store = Store(data_dir / "feedback.json")
+        self.blocked = Suppression(data_dir).has
         self._sending: set = set()
         self.first = lambda: []       # leads to redraft before the others (the ones on the dashboard)
         self.jobs: queue.Queue = queue.Queue()
@@ -104,6 +127,8 @@ class Reviewer:
         to = to.strip()
         if to and not EMAIL_RE.fullmatch(to):
             raise ValueError(f"not an email address: {to}")
+        if action == "edit":
+            check_email(subject, body)
         lead, before = self.lead(lid), self.book.latest(lid)
         if not lead or not before:
             raise KeyError("no draft for this lead")
@@ -133,7 +158,8 @@ class Reviewer:
                 (before["personalization"] if action == "approve" else None),
             })
             d.update(status={"approve": "approved", "edit": "edited", "reject": "rejected"}[action],
-                     review_id=rec["id"], final=rec["after"])
+                     review_id=rec["id"],
+                     final=dict(after or {"subject": before["subject"], "body": before["body"]}) if action != "reject" else None)
             found = ((lead.get("email") or {}).get("address") or "").lower()
             if to and to.lower() != found:
                 d["to"] = to          # the reviewer's own address for this lead; the found one stays on the lead
@@ -162,11 +188,12 @@ class Reviewer:
             if gmail:
                 sent.update(via="gmail", thread_id=gmail["thread_id"], message_id=gmail.get("message_id"),
                             gmail_id=gmail["id"], subject=gmail.get("subject"))
+            d.pop("going", None)
             d.update(status="sent", approved_as=d["status"], reply_status="no_reply", sent=sent)
             self.book.save()
             return d
 
-    def may_email(self, lid: str):
+    def may_email(self, lid: str, to: str = ""):
         """Raises if this company must not get a first email, whatever the draft says."""
         if self.read_only:
             raise PermissionError("demo data is read-only")
@@ -175,11 +202,14 @@ class Reviewer:
         lead = self.lead(lid) or {}
         if lead.get("verdict") == "disqualified":
             raise PermissionError(f"{lead.get('company') or lid} is ruled out ({lead.get('short_circuit')}): no cold outreach")
+        before = contacted(lid, to, self.leads, self.book.data)
+        if before:
+            raise PermissionError(f"this person was already emailed as part of {before}: no second first email")
 
     def ready_to_send(self, lid: str, to: str) -> dict:
         """The approved email, checked before anything goes out. Raises if it can't be sent."""
-        self.may_email(lid)
         to = config.DEMO_RECIPIENT or (to or "").strip()
+        self.may_email(lid, to)
         if not EMAIL_RE.fullmatch(to):
             raise ValueError("a valid To address is needed")
         with LOCK:
@@ -188,6 +218,7 @@ class Reviewer:
                 raise ValueError("approve the draft before sending it")
             if not (d.get("final") or {}).get("body"):
                 raise ValueError("the approved email is empty")
+            check_email(d["final"]["subject"], d["final"]["body"])
             return {"to": to, "subject": d["final"]["subject"], "body": d["final"]["body"]}
 
     @contextmanager
@@ -202,6 +233,17 @@ class Reviewer:
         finally:
             with LOCK:
                 self._sending.discard(lid)
+
+    def going(self, lid: str, to: str):
+        """Written down before the email leaves, so a crash in that second can be settled later (server.settle)."""
+        with LOCK:
+            self.book.data[lid]["going"] = {"at": datetime.now(timezone.utc).isoformat(), "to": to}
+            self.book.save()
+
+    def not_gone(self, lid: str):
+        with LOCK:
+            if self.book.data[lid].pop("going", None):
+                self.book.save()
 
     def unsend(self, lid: str):
         """Put a sent test email back to approved, so it can go to the real contact later."""
@@ -230,6 +272,9 @@ class Reviewer:
     def redraft(self, lid: str):
         if self.read_only:
             raise PermissionError("demo data is read-only")
+        lead = self.lead(lid) or {}
+        if self.blocked(address_of(lead), lid):
+            raise PermissionError(f"{lead.get('company') or lid} asked not to be emailed: no new draft")
         self.jobs.put(("redraft", lid))
 
     def _work(self):
@@ -249,9 +294,10 @@ class Reviewer:
                     except Exception as e:
                         self.status["last_error"] = f"could not learn from {rec['company']}: {e}"
                     first = set(self.first())
-                    draft_pending(sorted(self.leads, key=lambda l: l.get("domain") not in first), self.book, self.store, self.llm)
+                    draft_pending(sorted(self.leads, key=lambda l: l.get("domain") not in first), self.book, self.store, self.llm,
+                                  blocked=self.blocked)
                 elif kind == "redraft":
-                    draft_pending(self.leads, self.book, self.store, self.llm, only=arg)
+                    draft_pending(self.leads, self.book, self.store, self.llm, only=arg, blocked=self.blocked)
             except Exception as e:
                 self.status["last_error"] = str(e)
                 traceback.print_exc()

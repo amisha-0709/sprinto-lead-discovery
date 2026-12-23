@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from . import config
 from .clean import ascii_fold
+from .safety import blank
 
 FIXED_RULES = """Fixed rules (never break these):
 1. Open with one specific, verifiable fact about this company from the FACTS list. No generic praise, no "I hope this finds you well".
@@ -19,7 +20,9 @@ FIXED_RULES = """Fixed rules (never break these):
 5. 70-120 words in the body. Plain text. No bullet points, no exclamation marks.
 6. Use only facts from the FACTS list. Never invent customers, numbers, deadlines or claims about Sprinto.
 7. Address the person by first name.
-8. The subject follows the same rules: a fact or a neutral topic, never a claim about what is going on inside their company."""
+8. The subject follows the same rules: a fact or a neutral topic, never a claim about what is going on inside their company.
+   It always contains the company's name, exactly as written under COMPANY.
+9. Never leave a blank or a placeholder such as [Company Name]."""
 
 SYSTEM = ("You write first-touch B2B emails for Sprinto's Growth Lead. They will be reviewed and edited by "
           "them before anything is sent. Reply with JSON only.")
@@ -78,6 +81,16 @@ def lessons_block(lessons: list[dict], examples: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def name_in_subject(subject: str, company: str) -> str:
+    """The company's name is always in the subject, whatever the model wrote."""
+    if company.lower() in subject.lower():
+        return subject
+    first = company.split()[0]
+    if len(first) >= 4 and re.search(rf"\b{re.escape(first)}\b", subject, re.I):     # "Kestrel's round" -> "Kestrel Logistics' round"
+        return re.sub(rf"\b{re.escape(first)}\b", lambda m: company, subject, count=1, flags=re.I).replace("s's ", "s' ", 1)
+    return f"{company}: {subject}" if subject else company
+
+
 def write_draft(lead: dict, llm, lessons: list[dict], examples: list[dict], lessons_version: int) -> dict:
     c = lead.get("contact") or {}
     facts = facts_for(lead)
@@ -89,10 +102,19 @@ def write_draft(lead: dict, llm, lessons: list[dict], examples: list[dict], less
         "FACTS (the only facts you may use):\n" + "\n".join(f"- {f['fact']}" for f in facts) +
         '\n\nReturn {"subject": "...", "body": "..."}. Sign off as "Growth Lead, Sprinto" with no name.'
     )
-    res = llm.json(prompt, SYSTEM, model=config.MODEL_SMART, max_tokens=900)
-    subject, body = str(res.get("subject") or "").strip(), str(res.get("body") or "").strip()
-    if not body:
-        raise ValueError("model returned an empty draft")
+    left = ""
+    for _ in range(2):                             # one more try when it left a blank to fill in
+        res = llm.json(prompt + (f"\n\nYour last version still held {left}. Write it without any placeholder." if left else ""),
+                       SYSTEM, model=config.MODEL_SMART, max_tokens=900)
+        subject, body = str(res.get("subject") or "").strip(), str(res.get("body") or "").strip()
+        if not body:
+            raise ValueError("model returned an empty draft")
+        left = blank(f"{subject}\n{body}")
+        if not left:
+            break
+    if left:
+        raise ValueError(f"the draft still held a blank to fill in ({left})")
+    subject = name_in_subject(subject, lead["company"])
     p = personalization(subject + " " + body, facts)
     return {"subject": subject, "body": body, "personalization": p["score"], "facts_used": p["facts_used"],
             "lessons_version": lessons_version, "lessons_applied": [l["id"] for l in lessons],

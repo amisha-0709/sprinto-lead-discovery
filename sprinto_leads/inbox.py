@@ -108,6 +108,25 @@ def first_due(d: dict):
     return due_at(at) if at.astimezone(_tz()).date().isoformat() >= config.FOLLOW_UP_FROM else None
 
 
+def settle(gmail, reviewer, log=print, only=None) -> list[str]:
+    """First emails that were leaving when the server stopped: look in the Sent folder and write down what happened."""
+    out = []
+    for lid, d in list(reviewer.book.data.items()):
+        g = d.get("going")
+        if not g or (only and lid != only) or (not only and lid in reviewer._sending):
+            continue
+        if d.get("status") in ("approved", "edited"):
+            subject = (d.get("final") or {}).get("subject") or ""
+            found = gmail.find_sent(g["to"], subject, datetime.fromisoformat(g["at"]).timestamp())
+            if found:
+                reviewer.mark_sent(lid, g["to"], gmail={**found, "subject": subject})
+                log(f"the first email to {lid} had gone out before a restart: marked as sent")
+                out.append(lid)
+                continue
+        reviewer.not_gone(lid)
+    return out
+
+
 def follow_up(reviewer, scheduler, blocked, now=None, skip=(), log=print) -> list[str]:
     """First emails with no answer at all: the scheduler only knows a thread once there is a reply, so these start here."""
     from .sequence2 import office_open
@@ -167,6 +186,8 @@ def feed(lid: str, reviewer, scheduler, log=print) -> int:
 
 def _feed(lid: str, reviewer, scheduler, log) -> int:
     n = 0
+    if scheduler.started(lid):
+        scheduler.recover(lid)
     while True:
         with LOCK:
             d = reviewer.book.data[lid]
@@ -175,8 +196,16 @@ def _feed(lid: str, reviewer, scheduler, log) -> int:
                     "body": (d.get("final") or {}).get("body"), "at": (d.get("sent") or {}).get("at")}
         if not item or getattr(scheduler.llm, "blocked", ""):
             return n                   # nothing new, or the AI account is out: the reply stays unread until it is back
+        if item.get("taken") and scheduler.started(lid) and scheduler.heard(lid, item["text"]):
+            with LOCK:                     # read just before a crash and answered since: not a new reply
+                item["fed"] = True
+                reviewer.book.save()
+            continue
         if not scheduler.takes_reply(lid):
             return n                   # the agent is waiting on the Growth Lead, or a person owns the thread
+        with LOCK:
+            item["taken"] = True
+            reviewer.book.save()
         try:
             v = scheduler.reply(lid, item["text"], reviewer.lead(lid), sent)
         except ValueError as e:

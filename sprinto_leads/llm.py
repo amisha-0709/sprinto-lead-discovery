@@ -17,9 +17,14 @@ class LLMError(RuntimeError):
     pass
 
 
+OVER = "today's AI spending limit is reached"
+
+
 def account_problem(msg: str) -> str:
     """An error no retry can fix, in plain words: the account is out of budget or the key is wrong. "" for anything else."""
     m = msg.lower()
+    if msg == OVER:
+        return OVER
     if "usage limit" in m or "credit balance" in m or "insufficient credits" in m or "spending" in m or "quota" in m:
         return "the AI account has reached its usage limit"
     if "rejected the key" in m or "api key not valid" in m or "invalid api key" in m:
@@ -49,8 +54,15 @@ class LLM:
         if self.ledger:
             self.ledger.add(usd)
 
+    def _over(self) -> bool:
+        t = self.ledger.today() if self.ledger else {"usd": self.cost_usd, "calls": self.calls}
+        return t["usd"] >= config.MAX_USD_PER_DAY or t["calls"] >= config.MAX_CALLS_PER_DAY
+
     def json(self, prompt: str, system: str, model: str | None = None, max_tokens: int = 2000) -> dict | list:
         try:
+            if self._over():                         # checked before every call, so a loop cannot run up a bill
+                self.blocked = OVER
+                raise LLMError(OVER)
             try:
                 out = self._ask(prompt, system, model, max_tokens)
             except ValueError:                       # broken JSON is a one-off slip: ask once more

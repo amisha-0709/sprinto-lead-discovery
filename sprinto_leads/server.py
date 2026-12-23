@@ -28,6 +28,8 @@ from .llm import LLM
 from .metrics import compute
 from .pipeline import ORDER
 from .research import recheck
+from .contacts import without_guess
+from .safety import check_email
 from .review import REPLY_STATUS, Reviewer
 from .second import SecondReader
 
@@ -39,7 +41,7 @@ def load(data_dir: Path):
     if live.exists():
         run = json.loads(live.read_text())
         # a run saved before a rule changed is shown under today's rules; the file itself is never rewritten
-        run["leads"] = sorted(map(recheck, run["leads"]),
+        run["leads"] = sorted((without_guess(recheck(l)) for l in run["leads"]),
                               key=lambda l: (ORDER.get(l["verdict"], 9), -((l.get("score") or {}).get("total") or 0)))
         return run, data_dir, False
     demo = ROOT / "examples"
@@ -81,7 +83,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
     def opt_out(email: str, lid: str):
         """Block the company; and the address too, unless it is a stand-in inbox typed in place of the contact's."""
         found = (((current()[1].lead(lid) or {}).get("email") or {}).get("address") or "").lower()
-        suppressed.add(email, lid, shared=(email or "").lower() != found)
+        suppressed.add(email, lid, shared=(email or "").lower() != found and not (email or "").lower().endswith("@" + lid.lower()))
 
     def autopilot() -> bool:
         try:
@@ -121,6 +123,10 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
     def canceller(st: dict) -> dict:
         return gmail.cancel(st["booking"]["event_id"])
 
+    def went_out(lid: str, body: str, since: str) -> bool:
+        d = current()[1].book.data.get(lid) or {}
+        return gmail.went_out(d["sent"]["thread_id"], body, datetime.fromisoformat(since).timestamp())
+
     alerts_path = data_dir / "alerts.json"
 
     def alert(key: str, subject: str, body: str):
@@ -140,7 +146,12 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
         alerts_path.write_text(json.dumps(sent, indent=1))
 
     def notify(st: dict, reason: str):
-        """Hand-off: a thread needs her."""
+        """Hand-off: a thread needs her. Or someone asked to be left alone, which she should know about too."""
+        if st.get("outcome") == "opted_out":
+            return alert(f"{st.get('lead_id')}:opted_out", f"Asked to stop: {st.get('company')}",
+                         f"{st.get('contact_name') or 'A prospect'} at {st.get('company')} asked not to be emailed.\n\n"
+                         f"Their reply:\n{(st.get('last_reply') or '')[:1500]}\n\nThey are blocked for good and got no answer. "
+                         "Nothing to do, unless you want to apologise yourself.")
         alert(f"{st.get('lead_id')}:{len(st.get('history') or [])}", f"Needs you: {st.get('company')}",
               f"{st.get('contact_name') or 'A prospect'} at {st.get('company')} needs you.\n\nWhy: {reason}\n\n"
               f"Their latest reply:\n{(st.get('last_reply') or '')[:1500]}\n\nThe agent has not replied.")
@@ -158,7 +169,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 data_dir, llm, mailer=mailer if gmail.connected else None,
                 booker=booker, autopilot=lambda: autopilot() and gmail.connected,
                 knowledge=knowledge.text, lessons=lambda: current()[1].store.top_lessons(),
-                suppress=opt_out, notify=notify)
+                suppress=opt_out, notify=notify, went_out=went_out)
         s = sched["s"]
         s.mailer = mailer if gmail.connected else None
         s.booker = booker if gmail.connected and gmail.can_book else None
@@ -217,10 +228,14 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             return {"threads": 0, "new_replies": 0, "fed": 0}
         with check_lock:
             try:
+                inbox.settle(gmail, rv)
                 res = inbox.check(gmail, rv, scheduler(), pool=answers)
                 skip = inbox.unread(rv) | res.pop("unreadable", set())       # silence only counts where we could look
                 res["timed"] = []
                 if not getattr(llm, "blocked", ""):                   # nothing can be written now: silence can wait
+                    for lid in scheduler().thread_ids():
+                        if lid not in skip and lid not in inbox.ANSWERING:
+                            scheduler().recover(lid)
                     res["timed"] = scheduler().tick(skip=skip) + inbox.follow_up(rv, scheduler(), suppressed.has, skip=skip)
                     double_check(rv)
                 try:
@@ -296,7 +311,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
     suite_path = data_dir / "evals_suite.json"
     evals_path, eval_run = data_dir / "evals.json", {"on": False, "starts": []}
 
-    def run_evals(only: str):
+    def run_evals(only: str, cases=()):
         """The eval cases against this server's own model. The page is public, so a few runs a day at most."""
         with live_lock:
             eval_run["starts"] = [t for t in eval_run["starts"] if time.time() - t < 86400]
@@ -313,7 +328,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                     raise RuntimeError(llm.blocked)
                 before = ledger.usd("evals")
                 if only == "suite":
-                    suite.run(llm, suite_path)
+                    suite.run(llm, suite_path, names=[c for c in cases if c in suite.CASES])
                     eval_run["suite_usd"] = round(ledger.usd("evals") - before, 5)
                     if getattr(llm, "blocked", ""):
                         raise RuntimeError(llm.blocked)
@@ -382,6 +397,13 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
         while True:
             if hasattr(llm, "awake"):
                 llm.awake()
+            if getattr(llm, "blocked", ""):
+                try:
+                    alert(f"ai:{llm.blocked}:{datetime.now(timezone.utc).date()}", "The agent has stopped: " + llm.blocked,
+                          f"No email is read or written until this is solved: {llm.blocked}.\n\nReplies wait and are answered "
+                          f"afterwards. The daily limit is ${config.MAX_USD_PER_DAY:g} (LEADS_MAX_USD_PER_DAY on the host).")
+                except Exception as e:
+                    print(f"alert not sent: {type(e).__name__}", flush=True)
             time.sleep(60)
             while not getattr(llm, "blocked", ""):
                 time.sleep(15)
@@ -515,9 +537,14 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             m = reviewer.ready_to_send(lid, to)
             if suppressed.has(m["to"], lid):
                 raise PermissionError(f"{lid} asked not to be emailed")
+            if (reviewer.book.data.get(lid) or {}).get("going") and inbox.settle(gmail, reviewer, only=lid):
+                return self._json(200, {"ok": True})          # it had already left before a restart
+            reviewer.going(lid, m["to"])
             try:
                 res = gmail.send(m["to"], m["subject"], m["body"])
             except GmailError as e:
+                if "may have gone out" not in str(e):
+                    reviewer.not_gone(lid)
                 return self._json(502 if not isinstance(e, GmailAuth) else 401, {"error": str(e)})
             reviewer.mark_sent(lid, m["to"], gmail={**res, "subject": m["subject"]})
             return self._json(200, {"ok": True})
@@ -538,7 +565,10 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 with reviewer.sending(lid):
                     if suppressed.has(str(body.get("to") or ""), lid):
                         raise PermissionError("this company asked not to be emailed")
-                    reviewer.may_email(lid)          # refuse before anything is recorded or learned
+                    if (reviewer.book.data.get(lid) or {}).get("going") and inbox.settle(gmail, reviewer, only=lid):
+                        return self._json(200, {"ok": True})
+                    check_email(subject, text)
+                    reviewer.may_email(lid, config.DEMO_RECIPIENT or str(body.get("to") or ""))          # refuse before anything is recorded or learned
                     reviewer.review(lid, "edit", subject, text, to=str(body.get("to") or ""), base=body.get("v"))
                     return self._send_first(reviewer, lid, str(body.get("to") or ""))
             return self._json(404, {"error": "unknown endpoint"})
@@ -568,7 +598,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                     finally:
                         live_cache.pop("at", None)      # the click shows at once
                 if self.path == "/api/evals/run":
-                    run_evals(body.get("only") if body.get("only") in ("failed", "fresh", "suite") else "")
+                    run_evals(body.get("only") if body.get("only") in ("failed", "fresh", "suite") else "", body.get("cases") or ())
                     return self._json(202, {"running": True})
                 if self.path == "/api/sent":
                     reviewer.mark_sent(body.get("lead_id", ""), body.get("to") or "")

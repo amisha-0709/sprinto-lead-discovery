@@ -112,7 +112,7 @@ def test_email_pattern_is_learned_from_the_site():
     e = email_for(person, ["ana.rao@ledgerly.test"], "ledgerly.test", others)
     assert e["address"] == "cy.moss@ledgerly.test" and e["confidence"] == "medium"
     e2 = email_for(person, [], "ledgerly.test", others)
-    assert e2["confidence"] == "low" and e2["address"] == "cy@ledgerly.test"
+    assert e2["address"] is None and "look it up" in e2["method"]      # never made up from the name
 
 
 def test_rubric1_keeps_series_a_to_c_b2b_only():

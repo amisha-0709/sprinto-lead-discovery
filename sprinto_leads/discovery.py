@@ -229,7 +229,8 @@ def confirm_domain(domain: str, company: str, fetcher) -> bool:
         return False
     c = clean_html(page.html, f"https://{domain}/")
     hay = (c.title + " " + c.text[:3000]).lower()
-    return all(t in hay for t in name_tokens(company)[:2])
+    short = [t for t in re.split(r"[^a-z0-9]+", company.lower()) if len(t) == 2 and t not in ("ai", "co", "io", "bv", "ag", "sa", "ab", "as", "oy", "by", "of")]
+    return all(t in hay for t in name_tokens(company)[:2]) and all(re.search(rf"\b{t}\b", hay) for t in short)   # "Orbit HR" is not Orbit Coffee
 
 
 def resolve(row: dict, fetcher, llm) -> dict:
