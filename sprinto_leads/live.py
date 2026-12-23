@@ -311,7 +311,7 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
     log += [{"at": e["at"], "who": "", "msg": e["msg"], "kind": "search"} for e in search.get("log") or []]
     order = {id(e): i for i, e in enumerate(log)}
     log.sort(key=lambda e: (_epoch(e["at"]), order[id(e)]), reverse=True)
-    pts = [{"company": p["company"], "value": round(p["disagreement"])} for p in series(records) if p["action"] != "reject"]
+    pts = [{"company": p["company"], "value": round(p["disagreement"])} for p in series([r for r in records if (r.get("at") or "") >= reviewer.since]) if p["action"] != "reject"]
     times.sort()
     found = search.get("companies") or []
     return {"counters": {"shortlisted": len(found), "target": search.get("target", 10),

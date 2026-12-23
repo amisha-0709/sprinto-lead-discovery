@@ -17,6 +17,7 @@ from .drafts import write_draft
 from .feedback import LOCK, Store, disagreement, sectors_of, segment_of, series
 from .safety import check_email
 from .suppress import Suppression
+from .fresh import started_at
 
 EMAIL_RE = re.compile(r"[^@\s<>,;\"]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}")
 
@@ -108,6 +109,7 @@ class Reviewer:
         self.book = DraftBook(data_dir / "drafts.json")
         self.store = Store(data_dir / "feedback.json")
         self.blocked = Suppression(data_dir).has
+        self.since = started_at(data_dir)
         self._sending: set = set()
         self.first = lambda: []       # leads to redraft before the others (the ones on the dashboard)
         self.jobs: queue.Queue = queue.Queue()
@@ -117,6 +119,10 @@ class Reviewer:
 
     def lead(self, lid: str) -> dict | None:
         return next((l for l in self.leads if l.get("domain") == lid), None)
+
+    def counted(self) -> list[dict]:
+        """The reviews the score charts show: those since the outreach was started over. Older ones still teach the agent."""
+        return [r for r in self.store.data["records"] if (r.get("at") or "") >= self.since]
 
     def review(self, lid: str, action: str, subject: str = "", body: str = "", reason: str = "",
                to: str = "", base: int | None = None) -> dict:
@@ -310,4 +316,4 @@ class Reviewer:
         return {"drafts": self.book.data, "feedback": {"version": self.store.version,
                                                        "records": self.store.data["records"],
                                                        "lessons": self.store.data["lessons"], "store": self.store.where},
-                "series": series(self.store.data["records"]), "worker": self.status, "read_only": self.read_only}
+                "series": series(self.counted()), "worker": self.status, "read_only": self.read_only}

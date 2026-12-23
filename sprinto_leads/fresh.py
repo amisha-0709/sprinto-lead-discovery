@@ -12,6 +12,14 @@ THREADS = ("sequence2.sqlite", "sequence2.sqlite-wal", "sequence2.sqlite-shm", "
            "sequence2_sent.json", "crm.json", "second_reads.json", "alerts.json")
 
 
+def started_at(data_dir: Path) -> str:
+    """When the outreach was last started over ("" = never). The score charts count reviews from here on."""
+    try:
+        return json.loads((Path(data_dir) / "outreach_reset.json").read_text())["at"]
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
 def start_over(data_dir: Path, word: str, log=print) -> bool:
     data_dir, mark = Path(data_dir), Path(data_dir) / "outreach_reset.json"
     book = data_dir / "drafts.json"

@@ -223,17 +223,20 @@ def test_starting_over_keeps_the_research_and_remembers_who_was_emailed(tmp_path
     rv = book(tmp_path, lead(), lead("Orbit", "orbit.test", "sam@orbit.test"))
     rv.mark_sent("kestrel.test", "neha@kestrel.test", gmail={"id": "1", "thread_id": "t"})
     rv.mark_sent("orbit.test", "demo@inbox.test", gmail={"id": "2", "thread_id": "u"})
-    rv.store.save()
+    rv.store.add_record({"lead_id": "kestrel.test", "company": "Kestrel", "action": "edit", "disagreement": 40, "at": "2026-12-21T09:00:00+00:00",
+                         "before": {"subject": "", "body": "a"}, "after": {"subject": "", "body": "b"}})
     for n in ("sequence2.sqlite", "crm.json", "suppressed.json"):
         (tmp_path / n).write_text("{}")
     assert start_over(tmp_path, "a") and not start_over(tmp_path, "a")                 # once per word
     rv2 = review.Reviewer(tmp_path, rv.leads, Quiet())
+    assert rv2.state()["series"] == [] and len(rv2.store.data["records"]) == 1         # charts start empty, the edit still teaches
     assert all(d["status"] == "pending" and d["versions"] and "sent" not in d for d in rv2.book.data.values())
     assert not (tmp_path / "crm.json").exists() and (tmp_path / "suppressed.json").exists() and (tmp_path / "feedback.json").exists()
     kept, = (tmp_path / "backups").iterdir()
     assert json.loads((kept / "drafts.json").read_text())["kestrel.test"]["status"] == "sent" and (kept / "sequence2.sqlite").exists()
     for lid in rv2.book.data:
         rv2.review(lid, "approve")
+    assert len(rv2.state()["series"]) == 2
     with pytest.raises(PermissionError, match="already emailed"):
         rv2.ready_to_send("kestrel.test", "neha@kestrel.test")
     assert rv2.ready_to_send("orbit.test", "demo@inbox.test") and rv2.ready_to_send("orbit.test", "sam@orbit.test")
