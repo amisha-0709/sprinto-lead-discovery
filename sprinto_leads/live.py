@@ -135,6 +135,8 @@ def timeline(th: dict) -> list[dict]:
         if (e.get("msg") or "").startswith(("handed to the Growth Lead: sending failed", "send failed")) \
                 and any((x.get("msg") or "").startswith("Gmail is free again") for x in log[i + 1:]):
             continue                                     # the answer did go out, a little later
+        if p and p[1] == "you" and th.get("retrying") and i >= len(log) - 2:
+            p = "Gmail is busy, so the agent will send this in a minute", "step"
         if p:
             out.append({"at": e["at"], "msg": p[0], "kind": p[1]})
         if re.match(r"reply read as (ack|out_of_office)", e.get("msg") or ""):
@@ -280,7 +282,7 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
         theirs = [h["text"] for h in said if h["who"] == "them"]
         said = said + [{"who": "them", "at": m["at"], "text": m["text"]} for m in got
                        if not m.get("fed") and m["text"][:8000] not in theirs]
-        rd = reading(th, busy)
+        rd = reading(th, busy or bool(th.get("retrying")))
         twice = second(lid, th)
         reads += [{**x, "company": name} for x in twice]
         if rd and rd["group"] and twice and twice[-1]["at"] == max((h["at"] for h in said if h["who"] == "them"), default=""):
@@ -288,7 +290,7 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
         booked = th.get("meeting_status") == "confirmed" and th.get("booking")
         if d.get("bounced"):
             status = "bounced"
-        elif busy or any(not m.get("fed") and m["text"] for m in got) and not th.get("outcome"):
+        elif busy or th.get("retrying") or any(not m.get("fed") and m["text"] for m in got) and not th.get("outcome"):
             status = "answering"
         else:
             status = {"handed_off": "you", "opted_out": "stopped", "not_interested": "closed", "no_response": "quiet"}.get(

@@ -286,12 +286,20 @@ def test_a_busy_gmail_is_asked_again_and_an_answer_is_never_lost(tmp_path, monke
     assert len(g.sent) == 1 and waits == [2, 5] and gm.quiet_until
     rv = book(tmp_path, lead())
     rv.mark_sent("kestrel.test", "neha@kestrel.test", gmail={"id": "m1", "thread_id": "t1", "subject": "Kestrel"})
+    told = []
     s = sequence2.Scheduler(tmp_path, Quiet({"kind": "maybe", "follow_up_date": "2027-03-01"}, {"subject": "Re", "body": "Good luck with the launch."}),
-                            calendar=FakeCal(slots()), autopilot=lambda: True, went_out=lambda *a: False,
+                            calendar=FakeCal(slots()), autopilot=lambda: True, went_out=lambda *a: False, notify=lambda st, why: told.append(why),
                             mailer=lambda lid, to, sub, body: gm.send(to, sub, body, thread_id="t1"))
     g.refuse = 99
     s.reply("kestrel.test", "Not now, March?", rv.lead("kestrel.test"), {"to": "neha@kestrel.test", "subject": "Kestrel", "body": "Hi"})
-    assert s.view("kestrel.test")["outcome"] == "handed_off" and len(g.sent) == 1
+    from sprinto_leads import live
+    v = s.view("kestrel.test")
+    assert v["outcome"] == "handed_off" and len(g.sent) == 1
+    assert v["retrying"] and not told and not any(x["kind"] == "you" for x in live.timeline(v))     # a delay is not a hand-off
+    keep = dict(s._tries)
+    s._tries.update({s._busy_key(v): 2})
+    assert s.send_again("kestrel.test") and len(told) == 1 and not s.view("kestrel.test")["retrying"]    # the third miss is
+    s._tries.clear(), s._tries.update(keep)
     g.refuse = 0
     assert s.send_again("kestrel.test") and not s.send_again("kestrel.test")
     v = s.view("kestrel.test")

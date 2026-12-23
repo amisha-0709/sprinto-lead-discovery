@@ -823,7 +823,8 @@ class Scheduler:
             f"{config.MAX_ROUNDS} rounds without a time" if st.get("reply_round", 0) >= config.MAX_ROUNDS
             else f"reply needs a person: {st.get('reply_note') or 'unclear'}")
         try:
-            self.notify(st, reason)                # an email to the Growth Lead: a thread needs her
+            if not self.retrying({**st, "outcome": "handed_off", "handoff_reason": reason}):
+                self.notify(st, reason)            # an email to the Growth Lead: a thread needs her
         except Exception:
             pass
         return {"outcome": "handed_off", "handoff_reason": reason, "log": _ev(f"handed to the Growth Lead: {reason}")}
@@ -913,18 +914,24 @@ class Scheduler:
         finally:
             lock.release()
 
+    def retrying(self, st: dict) -> bool:
+        """Gmail was too busy for a written answer and the agent will send it by itself: nothing for the Growth Lead to do."""
+        return st.get("outcome") == "handed_off" and bool(TOO_BUSY.search(st.get("handoff_reason") or "")) and bool(st.get("draft")) \
+            and bool(self._auto("mail")) and self._tries.get(self._busy_key(st), 0) < 3
+
+    @staticmethod
+    def _busy_key(st: dict) -> str:
+        return f"{st.get('lead_id')}:busy:{len(st.get('history') or [])}"        # three tries for each answer
+
     def send_again(self, lid: str) -> bool:
         """An answer Gmail refused because it was too busy goes out once it is not: nothing had left, and send_reply
         looks in the thread first all the same. Three tries, then it stays with the Growth Lead."""
         v = self.view(lid)
-        if v.get("outcome") != "handed_off" or not TOO_BUSY.search(v.get("handoff_reason") or "") or not v.get("draft") \
-                or not self._auto("mail"):
-            return False
-        lock = self._lock(lid)
-        if self._tries.get(f"{lid}:busy", 0) >= 3 or not lock.acquire(blocking=False):
+        lock, key = self._lock(lid), self._busy_key(v)
+        if not self.retrying(v) or not lock.acquire(blocking=False):
             return False
         try:
-            self._tries[f"{lid}:busy"] = self._tries.get(f"{lid}:busy", 0) + 1
+            self._tries[key] = self._tries.get(key, 0) + 1
             booked = v.get("meeting_status") == "confirmed" and (v.get("booking") or {}).get("event_id")
             self.graph.update_state(self._cfg(lid), {
                 "handoff_reason": "", "outcome": "booked" if booked else "not_interested" if v.get("write_kind") == "close" else "",
@@ -1077,6 +1084,7 @@ class Scheduler:
     def view(self, lid: str) -> dict:
         v = dict(self.graph.get_state(self._cfg(lid)).values)
         v["pending"] = self.pending(lid)
+        v["retrying"] = self.retrying(v)
         return v
 
     def state(self) -> dict:
