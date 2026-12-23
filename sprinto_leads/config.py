@@ -128,6 +128,8 @@ FROM_NAME = os.environ.get("LEADS_FROM_NAME", "").strip()
 # Demo Day: the dashboard opens with no login, and every email goes to one hard-coded inbox
 PUBLIC = os.environ.get("LEADS_PUBLIC", "").strip().lower() in ("1", "true", "on", "yes")
 DEMO_RECIPIENT = os.environ.get("LEADS_DEMO_RECIPIENT", "").strip().lower()
+# A new word here clears all sent emails and conversations once, at the next start (fresh.py); on the host only
+RESET_OUTREACH = os.environ.get("LEADS_RESET_OUTREACH", "2026-12-23" if os.environ.get("RENDER") else "").strip()
 ALERT_EMAIL = os.environ.get("LEADS_ALERT_EMAIL", "").strip()     # hand-off alerts; default: the connected Gmail
 # Sprinto's existing customers (domains): never sent cold outreach (Session 3's "pitching existing customers")
 EXISTING_CUSTOMERS = {d.strip().lower().removeprefix("www.") for d in os.environ.get("LEADS_EXISTING_CUSTOMERS", "").split(",") if d.strip()}

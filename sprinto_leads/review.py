@@ -61,9 +61,10 @@ def contacted(lid: str, to: str, leads: list[dict], drafts: dict) -> str:
     own addresses (a demo inbox) belongs to no company here, so it may be used for several."""
     to, by = (to or "").strip().lower(), {l.get("domain"): l for l in leads}
     for other, d in list(drafts.items()):
-        if to and other != lid and d.get("status") == "sent" and ((d.get("sent") or {}).get("to") or "").lower() == to \
-                and to in (address_of(by.get(lid)), address_of(by.get(other))):
-            return f"{(by.get(other) or {}).get('company') or other} on {((d['sent'].get('at')) or '')[:10]}"
+        gone = [d["sent"]] if other != lid and d.get("status") == "sent" and d.get("sent") else []
+        for s in gone + list(d.get("before") or []):       # "before": sent, then cleared from the dashboard (fresh.py)
+            if to and (s.get("to") or "").lower() == to and to in (address_of(by.get(lid)), address_of(by.get(other))):
+                return f"{(by.get(other) or {}).get('company') or other} on {(s.get('at') or '')[:10]}"
     return ""
 
 

@@ -30,6 +30,7 @@ from .pipeline import ORDER
 from .research import recheck
 from .contacts import without_guess
 from .safety import check_email
+from .fresh import start_over
 from .review import REPLY_STATUS, Reviewer
 from .second import SecondReader
 
@@ -70,6 +71,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
     if host not in ("127.0.0.1", "localhost", "::1") and not password and not config.PUBLIC:
         # the dashboard shows real people's names and emails: never expose it without a login
         raise SystemExit(f"refusing to listen on {host} without LEADS_DASHBOARD_PASSWORD set")
+    start_over(data_dir, config.RESET_OUTREACH)      # before anything opens the files
     ledger = Ledger(data_dir / "costs.json")
     llm = llm or LLM(ledger=ledger)
     live, lock = data_dir / "leads.json", threading.Lock()

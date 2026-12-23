@@ -227,7 +227,7 @@ def history(run: dict, drafts: dict, records: list, lessons: list) -> list[dict]
     for r in records:
         if r["action"] == "reject":
             msg = "You rejected the draft"
-        elif r["id"] in sent:
+        elif r["id"] in sent or (drafts.get(r.get("lead_id")) or {}).get("status") == "pending":     # started over: waits again
             continue
         else:
             pct = round(r.get("disagreement") or 0)

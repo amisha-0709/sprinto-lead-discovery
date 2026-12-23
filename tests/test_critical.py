@@ -216,3 +216,24 @@ def test_the_daily_limit_stops_every_call_and_ends_the_next_day(tmp_path, monkey
     assert len(asked) == 3 and m.blocked == llm.OVER and not M().awake()       # a restart does not reset it
     m.ledger.data["today"]["day"] = "2026-01-01"
     assert m.awake() and m.blocked == ""
+
+
+def test_starting_over_keeps_the_research_and_remembers_who_was_emailed(tmp_path):
+    from sprinto_leads.fresh import start_over
+    rv = book(tmp_path, lead(), lead("Orbit", "orbit.test", "sam@orbit.test"))
+    rv.mark_sent("kestrel.test", "neha@kestrel.test", gmail={"id": "1", "thread_id": "t"})
+    rv.mark_sent("orbit.test", "demo@inbox.test", gmail={"id": "2", "thread_id": "u"})
+    rv.store.save()
+    for n in ("sequence2.sqlite", "crm.json", "suppressed.json"):
+        (tmp_path / n).write_text("{}")
+    assert start_over(tmp_path, "a") and not start_over(tmp_path, "a")                 # once per word
+    rv2 = review.Reviewer(tmp_path, rv.leads, Quiet())
+    assert all(d["status"] == "pending" and d["versions"] and "sent" not in d for d in rv2.book.data.values())
+    assert not (tmp_path / "crm.json").exists() and (tmp_path / "suppressed.json").exists() and (tmp_path / "feedback.json").exists()
+    kept, = (tmp_path / "backups").iterdir()
+    assert json.loads((kept / "drafts.json").read_text())["kestrel.test"]["status"] == "sent" and (kept / "sequence2.sqlite").exists()
+    for lid in rv2.book.data:
+        rv2.review(lid, "approve")
+    with pytest.raises(PermissionError, match="already emailed"):
+        rv2.ready_to_send("kestrel.test", "neha@kestrel.test")
+    assert rv2.ready_to_send("orbit.test", "demo@inbox.test") and rv2.ready_to_send("orbit.test", "sam@orbit.test")
