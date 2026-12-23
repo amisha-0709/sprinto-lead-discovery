@@ -70,6 +70,7 @@ def _plain(payload: dict) -> str:
 
 class Gmail:
     def __init__(self, data_dir: Path, http=None):
+        self.quiet_until = 0.0       # Gmail said "too many requests": no routine reading before this
         self.path = Path(data_dir) / "gmail.json"
         self.http = http or requests
         self._access = {"token": None, "exp": 0.0}
@@ -162,7 +163,8 @@ class Gmail:
         return self._access["token"]
 
     def _call(self, method: str, path: str, base: str = API, **kw) -> dict:
-        for wait in (1, 2, None):
+        waits, n = [1, 2], 0
+        while True:
             try:
                 r = self.http.request(method, base + path, timeout=30,
                                       headers={"Authorization": f"Bearer {self._token()}"}, **kw)
@@ -170,9 +172,16 @@ class Gmail:
                 raise GmailError("Google did not answer. The email may have gone out: check your Sent folder before trying again"
                                  if path == "/messages/send" else f"cannot reach Google: {type(e).__name__}") from None
             # Google answered "not now", so nothing happened: safe to ask again
-            if wait is None or r.status_code not in (429, 503):
+            if quota(r):
+                self.quiet_until = time.time() + 20          # the watcher rests, so answers get through first
+                if method != "GET":
+                    waits = [2, 5, 10, 20, 30]               # the limit is per minute: an answer waits for the next one
+            elif r.status_code not in (429, 503):
                 break
-            time.sleep(wait)
+            if n >= len(waits):
+                break
+            time.sleep(waits[n])
+            n += 1
         if r.status_code == 401:
             self._access["token"] = None
             raise GmailAuth("Gmail refused the access token: connect Gmail again")
@@ -209,6 +218,21 @@ class Gmail:
             head = {}
         mid = next((h["value"] for h in head.get("payload", {}).get("headers", []) if h["name"].lower() == "message-id"), None)
         return {"id": sent["id"], "thread_id": sent["threadId"], "message_id": mid, "from": frm}
+
+    def changed(self, since: str | None) -> tuple[set | None, str | None]:
+        """The threads with new mail since that point in the mailbox's history, and the new point. One small question, so it
+        can be asked every couple of seconds however many conversations are open. None = cannot tell: read them all."""
+        if since:
+            try:
+                r = self._get("/history", startHistoryId=since, historyTypes="messageAdded", maxResults=200)
+                if not r.get("nextPageToken"):
+                    return {m["message"]["threadId"] for h in r.get("history") or [] for m in h.get("messagesAdded") or []}, \
+                        str(r.get("historyId") or since)
+            except GmailError as e:
+                if " 404" not in str(e):                     # 404: that point is too old to ask about
+                    raise
+        at = self._get("/profile").get("historyId")
+        return None, str(at) if at else None
 
     def thread(self, thread_id: str) -> list[dict]:
         t = self._get(f"/threads/{thread_id}", format="full")
@@ -309,6 +333,19 @@ class Gmail:
             if " 410" not in str(e) and " 404" not in str(e):   # already gone is what we wanted
                 raise
         return {"cancelled": event_id}
+
+
+def quota(r) -> bool:
+    """Too many requests this minute. Google says so with a 429, or with a 403 that names the quota."""
+    if r.status_code == 429:
+        return True
+    if r.status_code != 403:
+        return False
+    try:
+        e = r.json().get("error") or {}
+        return bool(re.search(r"quota exceeded|rate ?limit", json.dumps(e), re.I))
+    except (ValueError, AttributeError):
+        return False
 
 
 class SlotClash(GmailError):

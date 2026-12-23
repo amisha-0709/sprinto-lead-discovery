@@ -221,23 +221,47 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
     demo = cur["demo"]
     gmail = Gmail(data_dir)
     oauth_states: dict[str, float] = {}
-    check_lock = threading.Lock()
+    check_lock, look_lock = threading.Lock(), threading.Lock()
 
-    def check_inbox() -> dict:
+    mailbox = {"at": None, "full": -1e9}      # how far the mailbox was read, and when every thread was last read
+
+    def look(rv, every: float, hot=None):
+        """Read the threads with new mail; all of them only every so often (as a safety net), or when Gmail cannot tell."""
+        if time.time() < gmail.quiet_until:
+            return {"threads": 0, "new_replies": 0, "fed": 0}
+        full = time.monotonic() - mailbox["full"] > every
+        new, at = gmail.changed(mailbox["at"])
+        if full or (new is None and hot is None):
+            only = None
+        elif new is None:
+            only = hot
+        else:
+            only = {lid for lid, d in list(rv.book.data.items()) if (d.get("sent") or {}).get("thread_id") in new} | inbox.unread(rv)
+        res = inbox.check(gmail, rv, scheduler(), only=only, pool=answers) if only is None or only else \
+            {"threads": 0, "new_replies": 0, "fed": 0}
+        mailbox["at"] = at                       # only now: a failed read is asked for again
+        if only is None:
+            mailbox["full"] = time.monotonic()
+        return res
+
+    def check_inbox(every: float = 0) -> dict:
         """One pass of the reply watcher. Never two at once: the poller and a click can overlap."""
         _, rv = current()
-        if rv.read_only or not gmail.connected:
+        if rv.read_only or not gmail.connected or time.time() < gmail.quiet_until:
             return {"threads": 0, "new_replies": 0, "fed": 0}
         with check_lock:
             try:
                 inbox.settle(gmail, rv)
-                res = inbox.check(gmail, rv, scheduler(), pool=answers)
+                with look_lock:
+                    res = look(rv, every)
                 skip = inbox.unread(rv) | res.pop("unreadable", set())       # silence only counts where we could look
                 res["timed"] = []
                 if not getattr(llm, "blocked", ""):                   # nothing can be written now: silence can wait
                     for lid in scheduler().thread_ids():
                         if lid not in skip and lid not in inbox.ANSWERING:
                             scheduler().recover(lid)
+                            if time.time() > gmail.quiet_until:
+                                scheduler().send_again(lid)
                     res["timed"] = scheduler().tick(skip=skip) + inbox.follow_up(rv, scheduler(), suppressed.has, skip=skip)
                     double_check(rv)
                 try:
@@ -284,7 +308,8 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
                 _, rv = current()
                 hot = inbox.active(rv, config.GMAIL_FAST_HOURS) if gmail.connected else set()
                 if hot:
-                    res = inbox.check(gmail, rv, scheduler(), only=hot, pool=answers)
+                    with look_lock:
+                        res = look(rv, 1e9, hot)
                     double_check(rv, hot)
                     gmail.last_check, gmail.last_error = datetime.now(timezone.utc).isoformat(timespec="seconds"), None
                     if res["new_replies"]:
@@ -356,7 +381,7 @@ def serve(port: int, data_dir: Path, llm=None, host: str | None = None):
             except Exception as e:
                 print(f"knowledge refresh failed: {type(e).__name__}: {str(e)[:150]}", flush=True)
             try:
-                check_inbox()
+                check_inbox(every=60)
             except Exception as e:   # logged on the dashboard; the next pass tries again
                 gmail.last_error = gmail.last_error or str(e)
 

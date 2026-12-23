@@ -240,3 +240,59 @@ def test_starting_over_keeps_the_research_and_remembers_who_was_emailed(tmp_path
     with pytest.raises(PermissionError, match="already emailed"):
         rv2.ready_to_send("kestrel.test", "neha@kestrel.test")
     assert rv2.ready_to_send("orbit.test", "demo@inbox.test") and rv2.ready_to_send("orbit.test", "sam@orbit.test")
+
+
+QUOTA = {"error": {"code": 403, "message": "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user'"}}
+
+
+class Busy(FakeGoogle):
+    """A mailbox with a history, that can refuse sends because of too many requests."""
+    def __init__(self):
+        super().__init__()
+        self.refuse, self.asked, self.news = 0, [], []
+
+    def request(self, method, url, params=None, json=None, **k):
+        path = url.split("/users/me", 1)[1]
+        self.asked.append(path)
+        if path == "/messages/send" and self.refuse:
+            self.refuse -= 1
+            return Resp(403, QUOTA)
+        if path == "/history":
+            seen = int(params["startHistoryId"])
+            return Resp(200, {"historyId": str(len(self.news)), "history": [{"messagesAdded": [{"message": {"threadId": t}}]} for t in self.news[seen:]]})
+        r = super().request(method, url, params=params, json=json, **k)
+        if path == "/profile":
+            r = Resp(200, {**r.json(), "historyId": str(len(self.news))})
+        return r
+
+
+def test_only_threads_with_new_mail_are_named(tmp_path):
+    g = Busy()
+    gm = Gmail(tmp_path, http=g)
+    gm.finish("c", "https://x.test/cb")
+    assert gm.changed(None) == (None, "0") and gm.changed("0") == (set(), "0")
+    g.news += ["t2", "t2"]
+    assert gm.changed("0") == ({"t2"}, "2") and gm.changed("2") == (set(), "2")
+
+
+def test_a_busy_gmail_is_asked_again_and_an_answer_is_never_lost(tmp_path, monkeypatch):
+    waits = []
+    monkeypatch.setattr("sprinto_leads.gmail.time.sleep", waits.append)
+    g = Busy()
+    gm = Gmail(tmp_path, http=g)
+    gm.finish("c", "https://x.test/cb")
+    g.refuse = 2
+    gm.send("a@b.test", "s", "b")
+    assert len(g.sent) == 1 and waits == [2, 5] and gm.quiet_until
+    rv = book(tmp_path, lead())
+    rv.mark_sent("kestrel.test", "neha@kestrel.test", gmail={"id": "m1", "thread_id": "t1", "subject": "Kestrel"})
+    s = sequence2.Scheduler(tmp_path, Quiet({"kind": "maybe", "follow_up_date": "2027-03-01"}, {"subject": "Re", "body": "Good luck with the launch."}),
+                            calendar=FakeCal(slots()), autopilot=lambda: True, went_out=lambda *a: False,
+                            mailer=lambda lid, to, sub, body: gm.send(to, sub, body, thread_id="t1"))
+    g.refuse = 99
+    s.reply("kestrel.test", "Not now, March?", rv.lead("kestrel.test"), {"to": "neha@kestrel.test", "subject": "Kestrel", "body": "Hi"})
+    assert s.view("kestrel.test")["outcome"] == "handed_off" and len(g.sent) == 1
+    g.refuse = 0
+    assert s.send_again("kestrel.test") and not s.send_again("kestrel.test")
+    v = s.view("kestrel.test")
+    assert len(g.sent) == 2 and not v["outcome"] and v["pending"]["kind"] == "await_reply" and v["pending"]["follow_up_at"] == "2027-03-01"

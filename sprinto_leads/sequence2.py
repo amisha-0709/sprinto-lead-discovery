@@ -187,6 +187,9 @@ def right_zone(asked: list, text: str) -> list:
     return out
 
 
+TOO_BUSY = re.compile(r"^sending failed: Gmail answered (?:429|503|403: .*(?:quota|rate ?limit))", re.I)
+
+
 def _iso_date(s) -> str | None:
     try:
         return date.fromisoformat(str(s)[:10]).isoformat()
@@ -906,6 +909,28 @@ class Scheduler:
             with job("reply", lid):
                 self.graph.invoke(None, self._cfg(lid))
             self._tries.pop(lid, None)
+            return True
+        finally:
+            lock.release()
+
+    def send_again(self, lid: str) -> bool:
+        """An answer Gmail refused because it was too busy goes out once it is not: nothing had left, and send_reply
+        looks in the thread first all the same. Three tries, then it stays with the Growth Lead."""
+        v = self.view(lid)
+        if v.get("outcome") != "handed_off" or not TOO_BUSY.search(v.get("handoff_reason") or "") or not v.get("draft") \
+                or not self._auto("mail"):
+            return False
+        lock = self._lock(lid)
+        if self._tries.get(f"{lid}:busy", 0) >= 3 or not lock.acquire(blocking=False):
+            return False
+        try:
+            self._tries[f"{lid}:busy"] = self._tries.get(f"{lid}:busy", 0) + 1
+            booked = v.get("meeting_status") == "confirmed" and (v.get("booking") or {}).get("event_id")
+            self.graph.update_state(self._cfg(lid), {
+                "handoff_reason": "", "outcome": "booked" if booked else "not_interested" if v.get("write_kind") == "close" else "",
+                "log": _ev("Gmail is free again: sending the answer")}, as_node="write_reply")
+            with job("reply", lid):
+                self.graph.invoke(None, self._cfg(lid))
             return True
         finally:
             lock.release()
