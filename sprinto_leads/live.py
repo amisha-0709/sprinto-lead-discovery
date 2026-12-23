@@ -132,6 +132,9 @@ def timeline(th: dict) -> list[dict]:
     out, log = [], th.get("log") or []
     for i, e in enumerate(log):
         p = plain(e.get("msg") or "")
+        if (e.get("msg") or "").startswith(("handed to the Growth Lead: sending failed", "send failed")) \
+                and any((x.get("msg") or "").startswith("Gmail is free again") for x in log[i + 1:]):
+            continue                                     # the answer did go out, a little later
         if p:
             out.append({"at": e["at"], "msg": p[0], "kind": p[1]})
         if re.match(r"reply read as (ack|out_of_office)", e.get("msg") or ""):
@@ -247,7 +250,7 @@ def snapshot(run: dict, reviewer, view, blocked, search: dict, costs: dict, pick
     score = {r["id"]: r for r in records}
     can = ready(list(leads.values()), drafts, blocked)
     chosen = [leads[i] for i in picks if any(l["domain"] == i for l in can)]
-    if not any(i in leads for i in picks):               # nothing chosen: the three best without open questions
+    if not chosen:                                       # nothing chosen, or all of them emailed: the three best without open questions
         chosen = sorted((l for l in can if not unsure(l)), key=lambda l: -((l.get("score") or {}).get("total") or 0))[:3]
 
     def card(lid: str, d: dict) -> dict:

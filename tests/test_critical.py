@@ -295,4 +295,6 @@ def test_a_busy_gmail_is_asked_again_and_an_answer_is_never_lost(tmp_path, monke
     g.refuse = 0
     assert s.send_again("kestrel.test") and not s.send_again("kestrel.test")
     v = s.view("kestrel.test")
+    from sprinto_leads import live
     assert len(g.sent) == 2 and not v["outcome"] and v["pending"]["kind"] == "await_reply" and v["pending"]["follow_up_at"] == "2027-03-01"
+    assert "could not be sent" not in live.reading(v, False)["did"]
